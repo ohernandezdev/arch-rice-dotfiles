@@ -112,6 +112,10 @@ hl.config({
         -- Middle click (wheel button) no longer pastes the primary selection.
         -- Middle click itself still works (open link in new tab, close tab...).
         middle_click_paste = false,
+        -- If the lock screen ever dies (e.g. the GPU it renders on is out of
+        -- memory), Super+L can start it again instead of leaving the session
+        -- stuck behind Hyprland's "lockscreen app died" page.
+        allow_session_lock_restore = true,
     },
     -- Fullscreen video (YouTube, X...) made the Ozone (DP-3) do a full modeset:
     -- black flash + the monitor's "resolution changed" OSD. Hyprland was
@@ -203,7 +207,7 @@ hl.bind(mainMod .. " + SHIFT + period", hl.dsp.exec_cmd("sh -c 'd=$XDG_RUNTIME_D
 hl.bind(mainMod .. " + SHIFT + comma", hl.dsp.exec_cmd("sh -c 'd=$XDG_RUNTIME_DIR/ytm; [ -S $d/ytm.sock ] && exec /home/sergio/.local/bin/ytm prev'"))
 hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd("/home/sergio/.local/bin/launch-here ghostty"))
 hl.bind(mainMod .. " + I", hl.dsp.exec_cmd("hyprpicker -a"))
-hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("quickshell --daemonize --no-duplicate --path /home/sergio/.config/quickshell-lock"))
+hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("quickshell --daemonize --no-duplicate --path /home/sergio/.config/quickshell-lock"), { locked = true })
 hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("/home/sergio/.local/bin/launch-here google-chrome"))
 
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("qs ipc call osd volume up"), { repeating = true })
