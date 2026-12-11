@@ -1,0 +1,7 @@
+#!/bin/sh
+# rice-orca-bot-chat <bot name>: open that bot's home chat in Orca (explicit
+# click from the rice's Orca panel). Read + open only: never sends anything.
+cli=/opt/Orca/resources/bin/orca-ide
+id=$("$cli" bot chats --bot "$1" --json 2>/dev/null | jq -r '[.result.chats[]? | select(.home == true)][0].id // .result.chats[0].id // empty')
+[ -n "$id" ] && "$cli" bot chats open "$id" --bot "$1" --focus >/dev/null 2>&1
+exec /opt/Orca/orca-ide

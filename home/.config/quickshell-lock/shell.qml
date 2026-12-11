@@ -80,7 +80,7 @@ Scope {
 
     PamContext {
         id: pam
-        config: "vlock"
+        config: "login"
         user: Quickshell.env("USER")
 
         onPamMessage: {

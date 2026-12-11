@@ -1,0 +1,29 @@
+#!/bin/sh
+# GDM session "Hyprland (rice)": the optional Hyprland + Quickshell desktop.
+# Renders on the GPU that actually has a monitor connected (e.g. a Ryzen iGPU
+# on the motherboard HDMI), so a discrete NVIDIA card isn't the compositor's
+# render GPU and its VRAM stays free (local models...). If the monitor is on
+# the NVIDIA card, that card is picked and hyprland.lua turns on the NVIDIA
+# env lines. GPUs with no monitor attached are not opened by the compositor
+# (NVIDIA as a secondary KMS GPU is a known crash source); apps can still
+# render on them through their render node. Remove this file and
+# /usr/share/wayland-sessions/hyprland-rice.desktop to drop the session.
+primary="" vendor="" others=""
+for link in /dev/dri/by-path/pci-*-card; do
+    [ -e "$link" ] || continue
+    card=$(readlink -f "$link"); name=$(basename "$card")
+    connected=0
+    for st in /sys/class/drm/"$name"-*/status; do
+        [ -r "$st" ] && [ "$(cat "$st")" = connected ] && connected=1
+    done
+    drv=$(basename "$(readlink -f /sys/class/drm/"$name"/device/driver)" 2>/dev/null)
+    if [ "$connected" = 1 ]; then
+        if [ -z "$primary" ]; then primary="$card"; vendor="$drv"; else others="$others:$card"; fi
+    fi
+done
+if [ -n "$primary" ]; then
+    export AQ_DRM_DEVICES="$primary$others"
+    case "$vendor" in nvidia) export HYPR_RICE_PRIMARY_GPU=nvidia ;; *) export HYPR_RICE_PRIMARY_GPU="$vendor" ;; esac
+fi
+export XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland
+exec /usr/bin/start-hyprland "$@"

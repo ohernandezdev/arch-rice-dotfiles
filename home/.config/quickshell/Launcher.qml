@@ -30,11 +30,17 @@ Item {
     // Alt+Space opens the launcher straight into calculator mode
     // ("calculator"), where it stays a calculator whatever you type.
     readonly property bool calculatorOnly: shell.launcherMode === "calculator"
-    readonly property bool calcMode: calculatorOnly
-        || (!clipboardMode && Calculator.looksLikeExpression(applicationQuery.text))
+    // Ask mode (Super+X, or start the query with "?"): one question to the
+    // local LLM, sent only on Enter and only if local-ai-llm is already up.
+    readonly property bool askOnly: shell.launcherMode === "ask"
+    readonly property bool askMode: askOnly
+        || (!clipboardMode && !calculatorOnly && applicationQuery.text.startsWith("?"))
+    readonly property string askPrompt: applicationQuery.text.replace(/^\?\s*/, "").trim()
+    readonly property bool calcMode: !askMode && (calculatorOnly
+        || (!clipboardMode && Calculator.looksLikeExpression(applicationQuery.text)))
     readonly property var calcResult: calcMode ? Calculator.evaluate(applicationQuery.text) : null
 
-    readonly property bool commandFallback: !clipboardMode && !calcMode && applicationResults.count === 0
+    readonly property bool commandFallback: !clipboardMode && !calcMode && !askMode && applicationResults.count === 0
         && applicationQuery.text.trim().length > 0
 
     // Frecency score for one app, from the shared store on the shell (this
@@ -51,16 +57,41 @@ Item {
         }, 0);
     }
 
+    // Quick actions for the tools this desktop is built around (local LLM, agents,
+    // Orca, Ghostty/terminals, Chrome, local-ai, ytm, claude, cswap). They
+    // live in the same list and learn the same frecency as apps.
+    readonly property string home: Quickshell.env("HOME")
+    readonly property var quickActions: [
+        { "id": "action:ask", "glyph": Icons.localModel, "name": "Ask local AI", "keywords": "llm qwen chat question ?", "icon": "", "special": "ask" },
+        { "id": "action:claude", "glyph": "\uf120", "name": "Claude Code · terminal", "keywords": "claude agent code ai", "icon": "",
+          "command": ["kitty", "--title", "Claude Code", "--directory", home, home + "/.local/bin/claude"] },
+        { "id": "action:orca-panel", "name": "Orca · agents and bots", "keywords": "orca bots workers needs you", "icon": "orca-ide", "special": "orca" },
+        { "id": "action:local-ai", "glyph": Icons.localModel, "name": "Local AI · control center", "keywords": "local-ai llm model vram gpu comfy", "icon": "", "special": "localModel" },
+        { "id": "action:local-ai-status", "glyph": "\uf120", "name": "local-ai status · terminal", "keywords": "local-ai llm status", "icon": "",
+          "command": ["kitty", "--title", "local-ai", "--hold", home + "/.local/bin/local-ai", "status"] },
+        { "id": "action:ytm", "glyph": "\uf001", "name": "ytm · YouTube Music", "keywords": "music ytm youtube player", "icon": "",
+          "command": ["kitty", "--title", "ytm", "--class", "ytm", home + "/.local/bin/ytm"] },
+        { "id": "action:music", "glyph": "\uf001", "name": "Now playing", "keywords": "music ytm song", "icon": "", "special": "music" },
+        { "id": "action:cswap", "glyph": "\uf0e7", "name": "cswap · Claude accounts", "keywords": "claude usage accounts swap", "icon": "", "special": "claude" },
+        { "id": "action:cswap-tui", "glyph": "\uf120", "name": "cswap tui · terminal", "keywords": "claude usage accounts swap", "icon": "",
+          "command": ["kitty", "--title", "cswap", home + "/.local/bin/cswap", "tui"] }
+    ]
+
     readonly property var filteredApplications: {
         // Keep the history revision as a dependency so a new launch immediately
         // reorders an open launcher.
         const revision = shell.launchHistoryRevision;
         const query = applicationQuery.text.toLowerCase();
         const now = Date.now();
-        return DesktopEntries.applications.values
-            .filter(entry => entry.name.toLowerCase().includes(query))
+        const actions = quickActions.filter(entry =>
+            (entry.name + " " + entry.keywords).toLowerCase().includes(query));
+        return actions.concat(DesktopEntries.applications.values
+            .filter(entry => entry.name.toLowerCase().includes(query)))
             .sort((left, right) => {
-                const scoreDifference = appScore(right, now) - appScore(left, now);
+                // Actions start with a small head start so they surface before
+                // any history exists; real use takes over after that.
+                const boost = entry => entry.special !== undefined || (entry.id || "").startsWith("action:") ? 0.6 : 0;
+                const scoreDifference = (appScore(right, now) + boost(right)) - (appScore(left, now) + boost(left));
                 return scoreDifference || left.name.localeCompare(right.name);
             });
     }
@@ -78,6 +109,7 @@ Item {
 
     function prepare() {
         calcCopied = false;
+        if (!asking) { answer = ""; thinking = ""; askStatus = ""; askError = ""; askedPrompt = ""; answerCopied = false; }
         applicationQuery.text = "";
         hoverIndex = -1;
         keyboardMode = true;
@@ -96,6 +128,7 @@ Item {
     }
 
     function activateCurrent() {
+        if (askMode) { askEnter(); return; }
         if (calcMode) { copyCalcResult(); return; }
         const target = activeIndex >= 0 ? applicationResults.itemAtIndex(activeIndex) : null;
         if (clipboardMode) {
@@ -107,6 +140,60 @@ Item {
             Quickshell.execDetached(["/home/sergio/.local/bin/launch-here", "sh", "-lc", applicationQuery.text]);
             shell.closePanels();
         }
+    }
+
+    // ---- Ask (local LLM) -----------------------------------------------------
+    property string askedPrompt: ""
+    property string answer: ""
+    property string thinking: ""
+    property string askStatus: ""
+    property string askError: ""
+    property bool asking: false
+    property bool answerCopied: false
+    readonly property bool askVisible: askMode && visible
+    onAskVisibleChanged: {
+        LocalAi.watchers += askVisible ? 1 : -1;
+        if (askVisible) LocalAi.refresh();
+    }
+    function askEnter() {
+        if (asking) return;
+        if (answer.length > 0 && askedPrompt === askPrompt) {
+            Quickshell.execDetached(["wl-copy", "--", answer]);
+            answerCopied = true;
+            return;
+        }
+        if (askPrompt.length === 0) return;
+        if (!LocalAi.llmUp) {
+            // Second explicit step: Enter starts the LLM (RAM guard applies);
+            // the question is sent only on the next Enter, once it is up.
+            if (LocalAi.state === "off" || LocalAi.state === "failed") LocalAi.start();
+            return;
+        }
+        askedPrompt = askPrompt;
+        answer = ""; thinking = ""; askError = ""; answerCopied = false;
+        askStatus = "Sending…";
+        asking = true;
+        askProcess.command = [Quickshell.env("HOME") + "/.local/bin/rice-ask", askPrompt];
+        askProcess.running = true;
+    }
+    function stopAsk() { if (askProcess.running) askProcess.signal(15); }
+    Process {
+        id: askProcess
+        stdout: SplitParser {
+            onRead: line => {
+                let m;
+                try { m = JSON.parse(line); } catch (e) { return; }
+                if (m.t === "meta") { launcher.askStatus = LocalAi.modelLabel(m.model) + " · thinking (low)"; LocalAi.lastAskModel = m.model; }
+                else if (m.t === "r") launcher.thinking += m.d;
+                else if (m.t === "c") { launcher.answer += m.d; launcher.askStatus = LocalAi.modelLabel(LocalAi.lastAskModel) + " · answering"; }
+                else if (m.t === "done") {
+                    LocalAi.lastTokS = m.toks;
+                    launcher.askStatus = LocalAi.modelLabel(LocalAi.lastAskModel) + " · " + m.tokens + " tok · " + m.toks + " tok/s · " + m.secs + " s";
+                }
+                else if (m.t === "err") launcher.askError = m.msg === "off" ? "Local AI is off." : m.msg;
+            }
+        }
+        onExited: launcher.asking = false
     }
 
     property bool closing: false
@@ -270,19 +357,21 @@ Item {
                 Layout.topMargin: 4
                 spacing: 8
                 Text {
-                    text: launcher.clipboardMode ? Icons.clipboard : launcher.calcMode ? Icons.calculator : Icons.apps
+                    text: launcher.askMode ? Icons.localModel : launcher.clipboardMode ? Icons.clipboard : launcher.calcMode ? Icons.calculator : Icons.apps
                     font.family: Theme.fontIcon; font.pixelSize: 12
                     color: Theme.accent
                 }
                 Text {
-                    text: launcher.clipboardMode ? "CLIPBOARD" : launcher.calcMode ? "CALCULATE" : "LAUNCH"
+                    text: launcher.askMode ? "ASK · LOCAL AI" : launcher.clipboardMode ? "CLIPBOARD" : launcher.calcMode ? "CALCULATE" : "LAUNCH"
                     color: Theme.accentText
                     font.family: Theme.fontMono; font.pixelSize: Theme.fontCaption; font.letterSpacing: 1.4
                 }
                 Item { Layout.fillWidth: true }
                 Text {
                     visible: !launcher.calcMode
-                    text: launcher.resultCount + (launcher.clipboardMode ? " items" : " apps")
+                    text: launcher.askMode
+                        ? (LocalAi.llmUp ? (LocalAi.loadedModels.length ? LocalAi.modelLabel(LocalAi.loadedModels[0]) + " in VRAM" : "router up") : "local AI off")
+                        : launcher.resultCount + (launcher.clipboardMode ? " items" : " apps")
                     color: Theme.alpha(Theme.text, 0.85)
                     font.family: Theme.fontMono; font.pixelSize: Theme.fontCaption
                 }
@@ -302,9 +391,9 @@ Item {
                 Text {
                     id: searchGlyph
                     anchors { left: parent.left; leftMargin: 15; verticalCenter: parent.verticalCenter }
-                    text: launcher.calcMode ? Icons.calculator : launcher.commandFallback ? Icons.terminal : Icons.search
+                    text: launcher.askMode ? Icons.localModel : launcher.calcMode ? Icons.calculator : launcher.commandFallback ? Icons.terminal : Icons.search
                     font.family: Theme.fontIcon; font.pixelSize: 16
-                    color: launcher.calcMode || launcher.commandFallback ? Theme.accent : Theme.textFaint
+                    color: launcher.askMode || launcher.calcMode || launcher.commandFallback ? Theme.accent : Theme.textFaint
                     Behavior on color { enabled: !Theme.switching; ColorAnimation { duration: Theme.motionMicro } }
                 }
 
@@ -321,7 +410,7 @@ Item {
                     font.family: launcher.calcMode ? Theme.fontMono : Theme.fontSans
                     font.pixelSize: launcher.calcMode ? Theme.fontHeading : Theme.fontTitle
                     clip: true
-                    Keys.onEscapePressed: launcher.shell.closePanels()
+                    Keys.onEscapePressed: { launcher.stopAsk(); launcher.shell.closePanels(); }
                     Keys.onDownPressed: {
                         launcher.keyboardMode = true; launcher.hoverIndex = -1;
                         if (launcher.currentResults.count > 0)
@@ -342,7 +431,8 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !applicationQuery.text
-                        text: launcher.clipboardMode ? "Search clipboard history"
+                        text: launcher.askOnly ? "Ask the local model… (Enter sends)"
+                            : launcher.clipboardMode ? "Search clipboard history"
                             : launcher.calculatorOnly ? "Type a sum, like 12*3+4"
                             : "Search apps, type a command, or a sum"
                         color: Theme.textFaint
@@ -353,7 +443,7 @@ Item {
 
             ListView {
                 id: applicationResults
-                visible: !launcher.clipboardMode && !launcher.calcMode
+                visible: !launcher.clipboardMode && !launcher.calcMode && !launcher.askMode
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -374,6 +464,12 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     function launch() {
                         launcher.shell.recordLaunch(modelData);
+                        const special = modelData.special;
+                        if (special === "ask") { launcher.shell.toggleAsk(); return; }
+                        if (special === "orca") { launcher.shell.toggleOrca(); return; }
+                        if (special === "localModel") { launcher.shell.toggleLocalModel(); return; }
+                        if (special === "music") { launcher.shell.toggleMusic(); return; }
+                        if (special === "claude") { launcher.shell.toggleClaude(); return; }
                         // launch-here: windows open on this workspace even if you switch
                         // while the app loads.
                         Quickshell.execDetached({
@@ -417,14 +513,14 @@ Item {
                             visible: entry.iconSource.length === 0
                             anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
                             width: 30; height: 30; radius: Theme.radiusSmall
-                            color: Theme.alpha(Theme.accent, 0.1)
+                            color: Theme.alpha(Theme.accent, entry.modelData.glyph ? 0.16 : 0.1)
                             border.width: 1
-                            border.color: Theme.alpha(Theme.accent, 0.22)
+                            border.color: Theme.alpha(Theme.accent, entry.modelData.glyph ? 0.4 : 0.22)
                             Text {
                                 anchors.centerIn: parent
-                                text: Icons.apps
-                                font.family: Theme.fontIcon; font.pixelSize: 13
-                                color: Theme.alpha(Theme.accent, 0.7)
+                                text: entry.modelData.glyph || Icons.apps
+                                font.family: Theme.fontIcon; font.pixelSize: entry.modelData.glyph ? 15 : 13
+                                color: entry.modelData.glyph ? Theme.accent : Theme.alpha(Theme.accent, 0.7)
                             }
                         }
 
@@ -479,6 +575,76 @@ Item {
                         color: Theme.textFaint
                         wrapMode: Text.Wrap
                         font.family: Theme.fontSans; font.pixelSize: Theme.fontBody
+                    }
+                }
+            }
+
+            // Ask readout: status, the streamed answer (Markdown), and what Enter does.
+            Rectangle {
+                id: askView
+                visible: launcher.askMode
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                radius: Theme.radiusSmall
+                color: Theme.alpha(Theme.base, 0.55)
+                border.width: 1
+                border.color: launcher.answerCopied ? Theme.alpha(Theme.ok, 0.6) : Theme.alpha(Theme.border, 0.7)
+
+                Text {
+                    id: askStatusLine
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
+                    elide: Text.ElideRight
+                    text: launcher.askError ? launcher.askError
+                        : launcher.askStatus ? launcher.askStatus.toUpperCase()
+                        : "ANSWER"
+                    color: launcher.askError ? Theme.critical : Theme.textFaint
+                    font.family: Theme.fontMono; font.pixelSize: Theme.fontCaption; font.letterSpacing: 1.2
+                }
+                Flickable {
+                    id: answerFlick
+                    anchors { left: parent.left; right: parent.right; top: askStatusLine.bottom; bottom: askChip.top; margins: 16; topMargin: 10 }
+                    clip: true
+                    contentWidth: width
+                    contentHeight: answerText.implicitHeight
+                    onContentHeightChanged: if (launcher.asking) contentY = Math.max(0, contentHeight - height)
+                    Text {
+                        id: answerText
+                        width: answerFlick.width
+                        wrapMode: Text.Wrap
+                        textFormat: launcher.answer ? Text.MarkdownText : Text.PlainText
+                        text: launcher.answer ? launcher.answer
+                            : launcher.asking ? (launcher.thinking ? "… " + launcher.thinking.slice(-400) : "…")
+                            : !LocalAi.llmUp ? (LocalAi.busy ? LocalAi.busyLabel + "…"
+                                : LocalAi.lastError ? LocalAi.lastError
+                                : "The local model is off. Enter starts it (local-ai up llm; it stops ComfyUI and needs "
+                                  + LocalAi.minAvailableGiB.toFixed(0) + " GiB free RAM, now " + Math.max(0, LocalAi.memAvailableGiB).toFixed(1) + "). Your question is sent on the next Enter.")
+                            : launcher.askPrompt.length ? "Enter sends it to " + (LocalAi.loadedModels.length ? LocalAi.modelLabel(LocalAi.loadedModels[0]) : "the default model (Unbound v1.2, loads in ~10 s)") + ", reasoning effort low."
+                            : "Type a question. Nothing is sent until you press Enter."
+                        color: launcher.answer ? Theme.text : Theme.textDim
+                        font.family: Theme.fontSans
+                        font.pixelSize: launcher.answer ? Theme.fontBody + 1 : Theme.fontBody
+                        lineHeight: 1.15
+                    }
+                }
+                Rectangle {
+                    id: askChip
+                    anchors { right: parent.right; bottom: parent.bottom; margins: 14 }
+                    height: 26
+                    width: askChipLabel.implicitWidth + 22
+                    radius: 13
+                    color: launcher.answerCopied ? Theme.alpha(Theme.ok, 0.18) : Theme.accentSoft
+                    border.width: 1
+                    border.color: launcher.answerCopied ? Theme.alpha(Theme.ok, 0.5) : Theme.alpha(Theme.accent, 0.35)
+                    Text {
+                        id: askChipLabel
+                        anchors.centerIn: parent
+                        text: launcher.asking ? "Esc  stop"
+                            : launcher.answerCopied ? Icons.check + "  Copied"
+                            : launcher.answer && launcher.askedPrompt === launcher.askPrompt ? "↵  Copy answer"
+                            : !LocalAi.llmUp ? "↵  Start local AI"
+                            : "↵  Ask"
+                        color: launcher.answerCopied ? Theme.ok : Theme.accentText
+                        font.family: Theme.fontIcon; font.pixelSize: Theme.fontLabel
                     }
                 }
             }
@@ -720,17 +886,18 @@ Item {
                 Layout.fillWidth: true
                 spacing: 14
                 Text {
-                    visible: !launcher.calcMode
+                    visible: !launcher.calcMode && !launcher.askMode
                     text: "↑↓  move"
                     color: Theme.textFaint; font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel
                 }
                 Text {
-                    text: "↵  " + (launcher.clipboardMode || launcher.calcMode ? "copy"
+                    text: "↵  " + (launcher.askMode ? (launcher.asking ? "…" : "ask / copy")
+                        : launcher.clipboardMode || launcher.calcMode ? "copy"
                         : launcher.commandFallback ? "run" : "launch")
                     color: Theme.textFaint; font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel
                 }
                 Text {
-                    text: "esc  close"
+                    text: launcher.asking ? "esc  stop" : "esc  close"
                     color: Theme.textFaint; font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel
                 }
                 Item { Layout.fillWidth: true }

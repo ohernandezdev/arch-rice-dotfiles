@@ -14,7 +14,7 @@ Singleton {
     id: root
 
     readonly property string themeRoot: "/home/sergio/.config/theme-switcher/themes"
-    property string name: "RedDark"
+    property string name: "Bastos"
 
     // A theme switch is a cut, not a crossfade: every colour Behavior in the
     // shell is gated on this, so icons and text change in the same frame. The
@@ -198,7 +198,9 @@ Singleton {
         "SunsetWarm": "/home/sergio/Pictures/wallpapers/neutral/art.webp",
         "Catppuccin": "/home/sergio/Pictures/wallpapers/catppuccin/art.webp",
         "CyberPunk": "/home/sergio/Pictures/wallpapers/cyberpunk/art.webp",
-        "YoRHa": "/home/sergio/Pictures/wallpapers/yorha/art.webp"
+        "YoRHa": "/home/sergio/Pictures/wallpapers/yorha/art.webp",
+        "Bastos": "/home/sergio/Pictures/wallpapers/bastos/art.webp",
+        "BastosNeon": "/home/sergio/Pictures/wallpapers/bastos-neon/art.webp"
     })
     readonly property url art: artByTheme[name] ? "file://" + artByTheme[name] : ""
     readonly property url wallpaper: "file://" + themeRoot + "/" + name + "/wallpaper.png"
@@ -266,7 +268,7 @@ Singleton {
         running: true
         command: ["sh", "-c",
             "p=$(readlink -f \"$HOME/.config/kitty/current-theme.conf\" 2>/dev/null); " +
-            "[ -f \"$p\" ] || p=\"" + root.themeRoot + "/RedDark/kitty.conf\"; " +
+            "[ -f \"$p\" ] || p=\"" + root.themeRoot + "/Bastos/kitty.conf\"; " +
             "d=$(dirname \"$p\"); " +
             "echo \"HYPERION_THEME=$(basename \"$d\")\"; cat \"$p\"; " +
             "{ [ -f \"$d/palette.conf\" ] && sed 's/^/PALETTE /' \"$d/palette.conf\"; } || true"]

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Hyprland (rice)
+Comment=Hyprland + Quickshell desktop (optional session; GNOME stays the default)
+Exec=/usr/local/bin/hyprland-rice-session
+TryExec=/usr/local/bin/hyprland-rice-session
+Type=Application
+DesktopNames=Hyprland
+Keywords=tiling;wayland;compositor;

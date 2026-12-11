@@ -8,6 +8,7 @@ import Quickshell
 // the file survives copying through shells and editors.
 Singleton {
     readonly property string arch: "\uf303"
+    readonly property string ubuntu: "\uf31b"   // nf-linux-ubuntu
     readonly property string apps: "\uf00a"
     readonly property string search: "\uf002"
     readonly property string terminal: "\uf120"

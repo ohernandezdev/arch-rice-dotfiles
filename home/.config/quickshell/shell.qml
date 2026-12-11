@@ -1,4 +1,5 @@
 //@ pragma UseQApplication
+//@ pragma IconTheme Papirus-Dark
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -22,6 +23,11 @@ Scope {
     property bool levelsOpen: false
     property bool aiOpen: false
     property bool localModelOpen: false
+    property bool musicOpen: false
+    property bool orcaOpen: false
+    property bool claudeOpen: false
+    property bool captureOpen: false
+    property string capturePath: ""
     property bool settingsOpen: false
     // One-shot: the Audio panel opens with its earbuds drawer unfolded.
     property bool levelsExpand: false
@@ -69,7 +75,7 @@ Scope {
         // back as DP-6 after one unplug -- which silently stranded toasts on
         // follow-focus with nothing in the logs to say why.
         const desk = screens.find(candidate =>
-            (candidate.model || "").includes("OZDSP27"));
+            (candidate.model || "").includes(Quickshell.env("RICE_TOAST_MONITOR") || "\u0000"));
         if (desk) return desk.name;
         const focused = focusedScreen;
         if (focused) return focused.name;
@@ -82,12 +88,12 @@ Scope {
     // panel was added and clicks stopped reaching it.
     readonly property var panelFlags: [
         "launcherOpen", "notificationsOpen", "sessionOpen", "calendarOpen",
-        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "settingsOpen", "themeCarouselOpen"
+        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "musicOpen", "orcaOpen", "claudeOpen", "captureOpen", "settingsOpen", "themeCarouselOpen"
     ]
 
     readonly property bool anyPanelOpen: launcherOpen || notificationsOpen
         || sessionOpen || calendarOpen || networkOpen || systemOpen
-        || levelsOpen || aiOpen || localModelOpen || settingsOpen || themeCarouselOpen
+        || levelsOpen || aiOpen || localModelOpen || musicOpen || orcaOpen || claudeOpen || captureOpen || settingsOpen || themeCarouselOpen
 
     function closePanels() {
         for (const flag of panelFlags) root[flag] = false;
@@ -131,6 +137,11 @@ Scope {
     function toggleLevels() { show("levelsOpen"); }
     function toggleAi() { show("aiOpen"); }
     function toggleLocalModel() { show("localModelOpen"); }
+    function toggleMusic() { show("musicOpen"); }
+    function toggleOrca() { show("orcaOpen"); }
+    function toggleClaude() { show("claudeOpen"); }
+    function toggleAsk() { showLauncher("ask"); }
+    function showCapture(path) { capturePath = path; closePanels(); claimScreen(); captureOpen = true; }
     function toggleSettings() { show("settingsOpen"); }
     function showEarbuds() {
         if (levelsOpen) { closePanels(); return; }
@@ -168,14 +179,17 @@ Scope {
         function clipboard(): void { root.toggleClipboard(); }
         function calculator(): void { root.toggleCalculator(); }
         function localModel(): void { root.toggleLocalModel(); }
+        function music(): void { root.toggleMusic(); }
+        function orca(): void { root.toggleOrca(); }
+        function claude(): void { root.toggleClaude(); }
+        function ask(): void { root.toggleAsk(); }
+        function capture(path: string): void { root.showCapture(path); }
         function themePicker(): void { root.toggleThemePicker(); }
         function notifications(): void { root.toggleNotifications(); }
         function session(): void { root.toggleSession(); }
-        function toggleCalendar(): void { root.toggleCalendar(); }
         function network(): void { root.toggleNetwork(); }
         function system(): void { root.toggleSystem(); }
         function levels(): void { root.toggleLevels(); }
-        function ai(): void { root.toggleAi(); }
         function settings(): void { root.toggleSettings(); }
         function earbuds(): void { root.showEarbuds(); }
         function close(): void { root.closePanels(); }

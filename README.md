@@ -43,3 +43,58 @@ escritorio virtual. Lo que es nuestro y no te va a funcionar tal cual (el
 servidor Hyperion de uso de IA y calendario, el modelo local, el correo, el
 dictado, Cutout Cam) falla sin romper nada; la guía y AGENTS.md dicen qué
 quitar.
+
+## Ubuntu 26.04 variant (branch `ubuntu`)
+
+This branch is a port of the desktop to **Ubuntu 26.04 as an optional extra
+session next to GNOME**: GDM, the default session and GNOME's settings are left
+alone, and the whole thing can be removed again.
+
+```sh
+./ubuntu/install-ubuntu.sh          # prints the plan, changes nothing
+./ubuntu/install-ubuntu.sh --yes    # pinned PPAs, packages, awww + wl-clip-persist builds, GDM session
+./install.sh && ./install.sh --yes  # the dotfiles (backs up anything it replaces)
+~/.config/theme-switcher/switch-theme.sh Bastos
+./ubuntu/nested-test.sh             # try it in a window first; systemctl --user stop hypr-nested.scope
+```
+
+Then log out and pick **Hyprland (rice)** in GDM's gear menu. `./ubuntu/rollback.sh` undoes it all.
+
+What differs from `main`:
+
+- **Packages.** Ubuntu ships Hyprland 0.53 and no Quickshell. Hyprland 0.57 comes from
+  `ppa:cppiber/hyprland` and Quickshell 0.3 from `ppa:avengemedia/danklinux` (the PPA
+  quickshell.org points Ubuntu users to). `apt-preferences-hyprland-rice-ppas` pins them:
+  only the Hyprland/Quickshell packages may come from those PPAs. awww and
+  wl-clip-persist are built from their tags with cargo.
+- **GPU.** `hyprland-rice-session` renders on the GPU that has a monitor plugged in
+  (for example a Ryzen iGPU on the motherboard HDMI) and does not open GPUs without one,
+  so a discrete NVIDIA card stays free for compute. The NVIDIA env lines in
+  `hyprland.lua` only apply when the monitor is on the NVIDIA card. It starts Hyprland
+  through `start-hyprland` with `XDG_CURRENT_DESKTOP=Hyprland`.
+- **Safe with GNOME.** hyprpolkitagent's user unit is masked globally (the package enables it
+  for GNOME too), D-Bus `FileManager1` stays with Nautilus, and `switch-theme.sh` no longer
+  touches gsettings/GTK, `/etc/brave` policies, running tmux/nvim, fcitx5, Discord or SDDM
+  (GNOME shares dconf with this session). No SDDM: GDM keeps working as is.
+- **Fixes.** Peripheral batteries (`scope=Device`, e.g. a Bluetooth mouse) no longer make a
+  desktop count as on battery and suspend after 10 min; the wallpaper is re-applied when
+  awww's cache is empty or stale; the network card shows Wi-Fi; no polling of tools that
+  aren't installed.
+- **Themes.** `Bastos` (near-black `#0E1114`, white text, orange `#FF6B2C`) and `BastosNeon`
+  (`#39FF88`), with procedural topographic wallpapers (`ubuntu/make_wallpaper.py`).
+- **Optional modules** (each hides itself when its tool is missing):
+  - *Local AI* (robot): a control center for a `local-ai` style CLI (start/stop/load/status):
+    systemd state, loaded model, VRAM/RAM, start/stop/load/unload, GPU to ComfyUI. Polling
+    only asks systemd; it never sends a request that would load a model, and it refuses to
+    start below 30 GiB of free RAM. The launcher's Ask mode (Super+X or `?`) sends one
+    question to `127.0.0.1:8080` with low reasoning effort, only on Enter.
+  - *ytm*: now playing in the bar and a panel, polled only while ytm's daemon runs.
+  - *Orca*: agents working / waiting on you, workspaces and bots, read with Orca's CLI;
+    clicks only open or focus things. Super+Shift+S captures can be handed to a bot
+    (`~/.config/quickshell/capture-bot`) or an open agent, only on click.
+  - *Claude Code usage*: % left per account from claude-swap's (`cswap`) local cache.
+
+New keys: Super+X ask the local model, Super+Shift+X local AI, Super+O Orca, Super+U music,
+Super+Shift+C Claude usage, Super+Shift+Space / . / , ytm play-pause / next / previous,
+Super+Return Ghostty. Adapt the monitor line at the top of `hyprland.lua` and the
+browser/terminal binds to your machine.

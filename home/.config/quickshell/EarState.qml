@@ -89,7 +89,7 @@ Singleton {
 
     Process {
         id: watcher
-        command: [root.bin, "watch"]
+        command: ["sh", "-c", "[ -x \"$0\" ] && exec \"$0\" watch; exec sleep infinity", root.bin]
         running: true
         stdout: SplitParser {
             onRead: line => {
