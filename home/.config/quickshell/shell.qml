@@ -75,7 +75,7 @@ Scope {
         // back as DP-6 after one unplug -- which silently stranded toasts on
         // follow-focus with nothing in the logs to say why.
         const desk = screens.find(candidate =>
-            (candidate.model || "").includes(Quickshell.env("RICE_TOAST_MONITOR") || "\u0000"));
+            (candidate.model || "").includes("AW3425DW"));
         if (desk) return desk.name;
         const focused = focusedScreen;
         if (focused) return focused.name;
@@ -88,12 +88,12 @@ Scope {
     // panel was added and clicks stopped reaching it.
     readonly property var panelFlags: [
         "launcherOpen", "notificationsOpen", "sessionOpen", "calendarOpen",
-        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "musicOpen", "orcaOpen", "claudeOpen", "captureOpen", "settingsOpen", "themeCarouselOpen"
+        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "musicOpen", "orcaOpen", "claudeOpen", "settingsOpen", "themeCarouselOpen"
     ]
 
     readonly property bool anyPanelOpen: launcherOpen || notificationsOpen
         || sessionOpen || calendarOpen || networkOpen || systemOpen
-        || levelsOpen || aiOpen || localModelOpen || musicOpen || orcaOpen || claudeOpen || captureOpen || settingsOpen || themeCarouselOpen
+        || levelsOpen || aiOpen || localModelOpen || musicOpen || orcaOpen || claudeOpen || settingsOpen || themeCarouselOpen
 
     function closePanels() {
         for (const flag of panelFlags) root[flag] = false;
@@ -141,7 +141,10 @@ Scope {
     function toggleOrca() { show("orcaOpen"); }
     function toggleClaude() { show("claudeOpen"); }
     function toggleAsk() { showLauncher("ask"); }
-    function showCapture(path) { capturePath = path; closePanels(); claimScreen(); captureOpen = true; }
+    // The capture card is its own small window (CapturePopup), not a drawer
+    // panel: it doesn't close other panels or grab the whole screen.
+    function showCapture(path) { captureOpen = false; capturePath = path; captureOpen = true; }
+    function closeCapture() { captureOpen = false; }
     function toggleSettings() { show("settingsOpen"); }
     function showEarbuds() {
         if (levelsOpen) { closePanels(); return; }
@@ -226,6 +229,8 @@ Scope {
             toastScreenName: root.toastScreenName
         }
     }
+
+    CapturePopup { shell: root }
 
     Variants {
         model: Quickshell.screens

@@ -259,11 +259,6 @@ PanelWindow {
         presenting: drawer.isPanelScreen
     }
 
-    CapturePopup {
-        shell: drawer.shell
-        presenting: drawer.isPanelScreen
-    }
-
     ThemeCarousel {
         shell: drawer.shell
         presenting: drawer.isPanelScreen
