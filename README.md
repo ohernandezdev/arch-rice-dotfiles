@@ -46,6 +46,25 @@ quitar.
 
 ## Ubuntu 26.04 variant (branch `ubuntu`)
 
+![Bastos theme on a 3440x1440 ultrawide](ubuntu/screenshots/01-desktop.webp)
+
+![The bar: now playing, Orca agents, Claude usage, local model, meters, volume, settings](ubuntu/screenshots/03-bar.webp)
+
+| | |
+|---|---|
+| ![Local AI control center](ubuntu/screenshots/04-local-ai.webp) | ![Ask the local model from the launcher](ubuntu/screenshots/05-ask.webp) |
+| Local AI control center: model, VRAM/RAM, start/stop/load | Ask mode (Super+X): one question, sent only on Enter |
+| ![System panel](ubuntu/screenshots/06-system.webp) | ![Orca panel](ubuntu/screenshots/07-orca.webp) |
+| System: CPU, GPU, RAM, VRAM, disk | Orca: agents waiting on you, workspaces, bots (sample data) |
+| ![Now playing](ubuntu/screenshots/08-music.webp) | ![Capture to agent](ubuntu/screenshots/10-capture.webp) |
+| ytm now playing (sample track) | Super+Shift+S: hand a capture to a bot or agent, on click |
+
+![Terminals with the Bastos palette](ubuntu/screenshots/02-terminals.webp)
+
+![Theme carousel (Super+T)](ubuntu/screenshots/09-themes.webp)
+
+![Lock screen](ubuntu/screenshots/11-lock.webp)
+
 This branch is a port of the desktop to **Ubuntu 26.04 as an optional extra
 session next to GNOME**: GDM, the default session and GNOME's settings are left
 alone, and the whole thing can be removed again.
