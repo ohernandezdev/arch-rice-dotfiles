@@ -1,0 +1,35 @@
+#!/bin/sh
+# rice-capture-send bot <file>
+# rice-capture-send agent <orca address> <file>
+# Hands a region screenshot to Orca, only ever from an explicit click in the
+# rice's capture popup. Orca only attaches files with --item, so the bot gets
+# a copy in its inbox folder and the path in the message body; agents get the
+# screenshot's own path.
+# ~/.config/quickshell/capture-bot: line 1 = bot name, line 2 = inbox folder.
+# Dry run (prints the commands, sends nothing): touch ~/.config/quickshell/capture-dry-run
+set -eu
+cli=/opt/Orca/resources/bin/orca-ide
+conf="$HOME/.config/quickshell/capture-bot"
+dry=0; [ -e "$HOME/.config/quickshell/capture-dry-run" ] && dry=1
+run() {
+    if [ "$dry" = 1 ]; then printf 'DRY-RUN:'; printf ' %s' "$@"; printf '\n'; else "$@"; fi
+}
+case "${1:-}" in
+    bot)
+        src=$2
+        bot=$(sed -n 1p "$conf" 2>/dev/null)
+        inbox=$(sed -n 2p "$conf" 2>/dev/null)
+        [ -n "$bot" ] || { echo "no bot configured in $conf" >&2; exit 2; }
+        [ -n "$inbox" ] || inbox="$HOME/Pictures/capture-inbox"
+        dest="$inbox/$(basename "$src")"
+        if [ "$dry" = 1 ]; then echo "DRY-RUN: cp $src $dest"; else mkdir -p "$inbox"; cp -- "$src" "$dest"; fi
+        run "$cli" orchestration send --to "bot:$bot" --type question --subject "Captura" \
+            --body "Captura de pantalla para una pieza: $dest"
+        ;;
+    agent)
+        addr=$2; src=$3
+        run "$cli" orchestration send --to "$addr" --type question --subject "Captura" \
+            --body "Captura de pantalla para ti: $src"
+        ;;
+    *) echo "usage: $0 bot <file> | agent <address> <file>" >&2; exit 2 ;;
+esac

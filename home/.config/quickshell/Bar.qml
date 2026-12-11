@@ -34,57 +34,13 @@ Item {
     // through keybinds and opens on the focused screen anyway.
     readonly property bool compact: panel.width < 1400
 
-    // Rough weekly high-quality tokens (billions) each plan is worth. Claude and
-    // Codex are the main plans; Antigravity is a small top-up. OpenCode Go
-    // and GLM are fallbacks, so they never colour the gauge.
-    readonly property var aiProviderWeights: ({
-        "claude": 3, "codex": 3, "gemini": 0.5, "claude (antigravity)": 0.5
-    })
-
-    // Share of high-quality capacity still usable: each weighted provider
-    // counts at its tightest window, since an empty 5h window blocks it even
-    // when the week is fine. Null when nothing weighted has reported.
-    readonly property var aiWorstRemaining: {
-        let capacity = 0, left = 0;
-        for (const provider of Hyperion.aiProviders || []) {
-            const weight = aiProviderWeights[(provider.name || "").toLowerCase()] || 0;
-            let tightest = null;
-            for (const window of provider.windows || []) {
-                if (typeof window.usedPercent !== "number" || !isFinite(window.usedPercent)) continue;
-                const remaining = Math.max(0, Math.min(100, 100 - window.usedPercent));
-                if (tightest === null || remaining < tightest) tightest = remaining;
-            }
-            if (!weight || tightest === null) continue;
-            capacity += weight;
-            left += weight * tightest;
-        }
-        return capacity ? left / capacity : null;
-    }
-
-    // % left in a provider's weekly window, or null if it hasn't reported.
-    // The week is the budget that matters: the 5 h window refills on its own
-    // and read as a scare right after a weekly reset ("80%" with the week at
-    // 100%). Providers without a weekly window fall back to their tightest.
-    function planRemaining(name) {
-        const provider = (Hyperion.aiProviders || []).find(candidate =>
-            (candidate.name || "").toLowerCase() === name.toLowerCase());
-        if (!provider) return null;
-        let tightest = null, weekly = null;
-        for (const window of provider.windows || []) {
-            if (typeof window.usedPercent !== "number" || !isFinite(window.usedPercent)) continue;
-            const remaining = Math.max(0, Math.min(100, 100 - window.usedPercent));
-            if (tightest === null || remaining < tightest) tightest = remaining;
-            const label = (window.label || "").toLowerCase();
-            if (label === "weekly" || label === "7 days" || window.windowSeconds === 604800) weekly = remaining;
-        }
-        return weekly !== null ? weekly : tightest;
-    }
-
     // Where each panel should emerge from.
-    readonly property alias aiAnchor: aiCluster
     // The System panel grows out of the resource meters.
     readonly property alias systemAnchor: resourcesCluster
     readonly property alias localModelAnchor: localModelCluster
+    readonly property alias musicAnchor: musicCluster
+    readonly property alias orcaAnchor: orcaCluster
+    readonly property alias claudeAnchor: claudeCluster
     readonly property alias networkAnchor: networkModule
     readonly property alias levelsAnchor: levelsCluster
     // No bell: the notification centre opens with a right-click on the gear
@@ -266,9 +222,8 @@ Item {
             radius: Theme.radiusSmall
             // Same language as every other block: hover is the StateLayer's
             // wash, open is the accent surface.
-            color: panel.shell.calendarOpen ? Theme.alpha(Theme.accent, 0.16) : "transparent"
-            Behavior on color { enabled: !Theme.switching; ColorAnimation { duration: Theme.motionMicro } }
-            StateLayer { onClicked: panel.shell.toggleCalendar() }
+            // No calendar backend here: the clock is a readout, not a button.
+            color: "transparent"
             Column {
                 id: clockContent
                 anchors.centerIn: parent
@@ -306,30 +261,6 @@ Item {
             anchors.verticalCenterOffset: -1
             spacing: 8
             height: 34
-            // Mail: always present; the accent dot marks a pending Thunderbird
-            // notification. Click opens mail (or hides it when nothing is pending).
-            MouseArea {
-                id: mailItem
-                readonly property int pending: panel.shellState.mailNotifications.length
-                width: 20; height: 34; hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: panel.shellState.toggleMail()
-                IconImage {
-                    anchors.centerIn: parent
-                    implicitSize: 16
-                    // Absolute path: the icon theme lookup misses hicolor app icons here.
-                    source: "file:///usr/share/icons/hicolor/32x32/apps/org.mozilla.Thunderbird.png"
-                    opacity: mailItem.containsMouse || mailItem.pending > 0 ? 1 : 0.75
-                    Behavior on opacity { NumberAnimation { duration: Theme.motionMicro } }
-                }
-                Rectangle {
-                    visible: mailItem.pending > 0
-                    width: 6; height: 6; radius: 3
-                    color: Theme.accent
-                    anchors.right: parent.right; anchors.rightMargin: 1
-                    anchors.top: parent.top; anchors.topMargin: 9
-                }
-            }
             Repeater {
                 id: trayRepeater
                 model: SystemTray.items
@@ -371,14 +302,14 @@ Item {
 
             // Left: system, workspaces, focused window
             // The start button: opens the app launcher (same as its keybind).
-            // Pending package updates (repo + AUR) ride on it as a numbered
-            // badge, only when there is something to install. Right-click
-            // opens a terminal running yay; with nothing pending it re-checks.
+            // Pending apt upgrades ride on it as a numbered badge, only when
+            // there is something to install. Right-click opens kitty running
+            // apt; with nothing pending it re-checks (local cache only).
             IconButton {
                 id: archButton
                 Layout.alignment: Qt.AlignVCenter
                 width: 40
-                glyph: Icons.arch
+                glyph: Icons.ubuntu
                 glyphSize: 21
                 active: panel.shell.launcherOpen && panel.shell.launcherMode === "applications"
                 onTriggered: panel.shell.toggleLauncher()
@@ -530,57 +461,139 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 8
 
-                // Hyperion's AI usage: the worst window across every provider,
-                // which is the only number worth a permanent place in the bar.
-                // Hidden in compact mode (narrow/vertical screens).
+                // ytm now playing (only while ytm's daemon runs). The glyph
+                // plays/pauses, the text opens the panel, scroll = ytm volume,
+                // middle click = next.
                 Cluster {
-                    id: aiCluster
-                    visible: !panel.compact
-                    active: panel.shell.aiOpen
-                    onTriggered: panel.shell.toggleAi()
-                    // The two plans that matter, by their own marks: each
-                    // shows its weekly window's % left, turning amber and
-                    // red as it runs down. Dimmed while Hyperion is degraded.
-                    Repeater {
-                        model: ["Claude", "Codex"]
-                        Item {
-                            id: plan
-                            required property string modelData
-                            readonly property var remaining: panel.planRemaining(modelData)
-                            visible: remaining !== null
-                            implicitWidth: planRow.implicitWidth + 12
-                            implicitHeight: 32
-                            opacity: Hyperion.degraded ? 0.45 : 1
-                            Row {
-                                id: planRow
-                                anchors.centerIn: parent
-                                spacing: 6
-                                ProviderIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    providerId: Brand.keyOf(plan.modelData)
-                                    size: 16
-                                    color: Brand.colorOf(plan.modelData)
+                    id: musicCluster
+                    visible: !panel.compact && Ytm.running
+                    active: panel.shell.musicOpen
+                    onTriggered: panel.shell.toggleMusic()
+                    Item {
+                        implicitWidth: musicRow.implicitWidth + 12
+                        implicitHeight: 32
+                        Row {
+                            id: musicRow
+                            anchors.centerIn: parent
+                            spacing: 8
+                            Text {
+                                id: playGlyph
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Ytm.hasTrack && Ytm.playing && !Ytm.paused ? "\uf04c" : "\uf04b"
+                                color: Ytm.hasTrack && Ytm.playing && !Ytm.paused ? Theme.accent : Theme.textDim
+                                font.family: Theme.fontIcon; font.pixelSize: 12
+                                MouseArea {
+                                    anchors.fill: parent; anchors.margins: -6
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Ytm.toggle()
                                 }
-                                // "% left", spelled out: a bare number read as
-                                // usage as easily as what remains.
-                                // No fixed width: it left a hole between the
-                                // mark and a two-digit number.
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, 300)
+                                elide: Text.ElideRight
+                                text: Ytm.hasTrack ? Ytm.title + (Ytm.artist ? "  ·  " + Ytm.artist : "") : "ytm"
+                                color: Ytm.hasTrack ? Theme.text : Theme.textFaint
+                                font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.Medium
+                            }
+                            Text {
+                                visible: Ytm.hasTrack
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "\uf051"
+                                color: Theme.textDim
+                                font.family: Theme.fontIcon; font.pixelSize: 11
+                                MouseArea {
+                                    anchors.fill: parent; anchors.margins: -6
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Ytm.next()
+                                }
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.MiddleButton
+                            onClicked: Ytm.next()
+                            onWheel: wheel => wheel.angleDelta.y > 0 ? Ytm.volUp() : Ytm.volDown()
+                        }
+                    }
+                }
+
+                // Orca: agents working, and an amber dot + count when a
+                // workspace waits on you.
+                Cluster {
+                    id: orcaCluster
+                    visible: !panel.compact && OrcaState.installed
+                    active: panel.shell.orcaOpen
+                    onTriggered: panel.shell.toggleOrca()
+                    Item {
+                        implicitWidth: orcaRow.implicitWidth + 12
+                        implicitHeight: 32
+                        Row {
+                            id: orcaRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            IconImage {
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitSize: 18
+                                source: Quickshell.iconPath("orca-ide", true)
+                                opacity: OrcaState.reachable ? 1 : 0.45
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: OrcaState.workingCount
+                                color: OrcaState.workingCount > 0 ? Theme.ok : Theme.textFaint
+                                font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
+                            }
+                            Rectangle {
+                                visible: OrcaState.needsYouCount > 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 17; radius: 8.5
+                                width: Math.max(17, needsLabel.implicitWidth + 8)
+                                color: Theme.warn
                                 Text {
-                                    id: planValue
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: plan.remaining === null ? "--" : Math.round(plan.remaining) + "%"
-                                    color: plan.remaining !== null && plan.remaining <= 10 ? Theme.critical
-                                         : plan.remaining !== null && plan.remaining <= 30 ? Theme.warn : Theme.text
-                                    font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
+                                    id: needsLabel
+                                    anchors.centerIn: parent
+                                    text: OrcaState.needsYouCount
+                                    color: Theme.onAccent
+                                    font.family: Theme.fontSans; font.pixelSize: 10; font.weight: Font.Black
                                 }
-                                // Sits on the number's baseline: centring two
-                                // different fonts and sizes left it floating.
-                                Text {
-                                    anchors.baseline: planValue.baseline
-                                    text: "left"
-                                    color: Theme.textFaint
-                                    font.family: Theme.fontSans; font.pixelSize: Theme.fontCaption; font.weight: Font.Medium
-                                }
+                            }
+                        }
+                    }
+                }
+
+                // Claude Code: % left of the active cswap account's week.
+                Cluster {
+                    id: claudeCluster
+                    visible: !panel.compact && ClaudeUsage.known
+                    active: panel.shell.claudeOpen
+                    onTriggered: panel.shell.toggleClaude()
+                    Item {
+                        implicitWidth: claudeRow.implicitWidth + 12
+                        implicitHeight: 32
+                        Row {
+                            id: claudeRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            ProviderIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                providerId: "claude"
+                                size: 16
+                                color: Brand.colorOf("claude")
+                            }
+                            Text {
+                                id: claudeValue
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: ClaudeUsage.weekLeft < 0 ? "--" : Math.round(ClaudeUsage.weekLeft) + "%"
+                                color: ClaudeUsage.weekLeft >= 0 && ClaudeUsage.weekLeft <= 10 ? Theme.critical
+                                     : ClaudeUsage.weekLeft >= 0 && ClaudeUsage.weekLeft <= 30 ? Theme.warn : Theme.text
+                                font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
+                            }
+                            Text {
+                                anchors.baseline: claudeValue.baseline
+                                text: "wk · " + (ClaudeUsage.fiveLeft < 0 ? "--" : Math.round(ClaudeUsage.fiveLeft) + "%") + " 5h"
+                                color: Theme.textFaint
+                                font.family: Theme.fontSans; font.pixelSize: Theme.fontCaption; font.weight: Font.Medium
                             }
                         }
                     }
@@ -591,7 +604,7 @@ Item {
                 // loads, green while it holds the GPU.
                 Cluster {
                     id: localModelCluster
-                    visible: !panel.compact
+                    visible: !panel.compact && LocalAi.installed
                     active: panel.shell.localModelOpen
                     onTriggered: panel.shell.toggleLocalModel()
                     Item {

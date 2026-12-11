@@ -148,7 +148,6 @@ Scope {
             } else if (seenIdle) {
                 root.forcedBlank = false;
                 Quickshell.execDetached([root.dpmsScript, "on"]);
-                Quickshell.execDetached(["/home/sergio/.local/bin/theme-lights", "--rgb-only"]);
             }
         }
     }
@@ -196,6 +195,7 @@ Scope {
         id: powerProcess
         command: ["sh", "-c",
             "ac=0; bat=0; for dir in /sys/class/power_supply/*; do [ -d \"$dir\" ] || continue; " +
+            "[ \"$(cat \"$dir/scope\" 2>/dev/null)\" = Device ] && continue; " +
             "type=$(cat \"$dir/type\" 2>/dev/null); [ \"$type\" = Battery ] && { bat=1; continue; }; " +
             "[ \"$(cat \"$dir/online\" 2>/dev/null)\" = 1 ] && ac=1; done; [ $bat = 0 ] && ac=1; printf '%s\\n' \"$ac\""]
         running: true

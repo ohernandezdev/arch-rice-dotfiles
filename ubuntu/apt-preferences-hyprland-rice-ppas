@@ -1,0 +1,16 @@
+# Optional Hyprland session: only these packages may come from the PPAs.
+Package: hyprland hyprland-data hyprland-guiutils hyprland-qt-support0 hyprpicker hyprpolkitagent xdg-desktop-portal-hyprland hyprland-protocols hyprwayland-scanner libaquamarine* libhypr* libudis86.1 libxcb-errors0
+Pin: release o=LP-PPA-cppiber-hyprland
+Pin-Priority: 500
+
+Package: quickshell libcpptrace cliphist
+Pin: release o=LP-PPA-avengemedia-danklinux
+Pin-Priority: 500
+
+Package: *
+Pin: release o=LP-PPA-cppiber-hyprland
+Pin-Priority: 1
+
+Package: *
+Pin: release o=LP-PPA-avengemedia-danklinux
+Pin-Priority: 1

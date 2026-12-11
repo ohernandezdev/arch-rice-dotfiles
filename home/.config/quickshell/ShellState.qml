@@ -183,6 +183,9 @@ Scope {
     }
 
     function updatePowerPolicy(previousAc) {
+        // Desktop: never touch power-profiles-daemon from here. That profile
+        // is system-wide and would carry over into the GNOME session.
+        return;
         if (!batteryObserved || !powerProfilePreferenceLoaded) return;
 
         if (!acOnline && batteryPercent >= 0 && batteryPercent <= 15) {
@@ -616,7 +619,7 @@ Scope {
 
     function refreshMetrics() {
         if (!volumeProcess.running) volumeProcess.running = true;
-        if (!brightnessProcess.running) brightnessProcess.running = true;
+        // Desktop: no backlight, so no brightnessctl polling (it is not installed).
         if (!networkProcess.running) networkProcess.running = true;
         if (!cpuProcess.running) cpuProcess.running = true;
         if (!memoryProcess.running) memoryProcess.running = true;
@@ -850,6 +853,7 @@ Scope {
         command: ["sh", "-c",
             "energy=0; full=0; charge_rate=0; discharge_rate=0; status=Unknown; ac=0; " +
             "for dir in /sys/class/power_supply/*; do [ -d \"$dir\" ] || continue; " +
+            "[ \"$(cat \"$dir/scope\" 2>/dev/null)\" = Device ] && continue; " +
             "type=$(cat \"$dir/type\" 2>/dev/null); " +
             "if [ \"$type\" != Battery ]; then [ \"$(cat \"$dir/online\" 2>/dev/null)\" = 1 ] && ac=1; continue; fi; " +
             "[ \"$(cat \"$dir/present\" 2>/dev/null || echo 1)\" = 1 ] || continue; name=${dir##*/}; " +
@@ -1054,7 +1058,7 @@ Scope {
         }
     }
 
-    // RTX 4070. One long-lived nvidia-smi streaming a CSV line every 2.5 s,
+    // RTX 5080. One long-lived nvidia-smi streaming a CSV line every 2.5 s,
     // instead of spawning it on every metrics tick.
     property bool gpuAvailable: false
     property int gpuPercent: 0
@@ -1090,28 +1094,27 @@ Scope {
     }
     Timer { id: gpuRestart; interval: 10000; onTriggered: gpuProcess.running = true }
 
-    // Pending updates: checkupdates syncs a throwaway copy of the sync
-    // databases (never the real ones, so no partial-upgrade risk); yay -Qua
-    // asks the AUR. Hourly, plus 90 s after login. -1 means not known yet.
+    // Pending updates: apt's own view of the local package cache (what
+    // `apt list --upgradable` prints), so it never touches the network or the
+    // lists; Ubuntu's unattended-upgrades keeps that cache fresh. Right-click
+    // on the Ubuntu button runs the upgrade in kitty.
     property int updatesRepo: -1
-    property int updatesAur: -1
-    readonly property int updatesTotal: Math.max(0, updatesRepo) + Math.max(0, updatesAur)
+    property int updatesAur: 0
+    readonly property int updatesTotal: Math.max(0, updatesRepo)
     property bool updating: false
     function refreshUpdates() { if (!updatesProcess.running) updatesProcess.running = true; }
     Process {
         id: updatesProcess
-        command: ["sh", "-c", "checkupdates 2>/dev/null | wc -l; yay -Qua 2>/dev/null | wc -l"]
+        command: ["sh", "-c", "apt list --upgradable 2>/dev/null | grep -c upgradable || true"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const counts = text.trim().split("\n").map(line => parseInt(line));
-                if (!isNaN(counts[0])) root.updatesRepo = counts[0];
-                if (!isNaN(counts[1])) root.updatesAur = counts[1];
+                const count = parseInt(text.trim());
+                if (!isNaN(count)) root.updatesRepo = count;
             }
         }
     }
     Timer { interval: 90000; running: true; onTriggered: root.refreshUpdates() }
     Timer { interval: 3600000; running: true; repeat: true; onTriggered: root.refreshUpdates() }
-    // A terminal running yay; the count is refreshed when it closes.
     function runUpdates() {
         if (updateProcess.running) return;
         updating = true;
@@ -1120,59 +1123,16 @@ Scope {
     Process {
         id: updateProcess
         command: ["kitty", "--title", "System update", "sh", "-c",
-                  "yay; echo; printf 'Done. Press Enter to close.'; read _"]
+                  "sudo apt update && sudo apt full-upgrade; echo; printf 'Done. Press Enter to close.'; read _"]
         onExited: { root.updating = false; root.refreshUpdates(); }
     }
 
-    // Local model: an LLM server behind a systemd socket. Polling systemd never touches the socket, so it never
-    // wakes the model; probing the HTTP endpoint would.
-    readonly property string localModelUrl: "http://127.0.0.1:18747/v1"
-    property bool localModelEnabled: false    // socket enabled at login
-    property string localModelSocket: "inactive"
-    property string localModelEngine: "inactive"  // systemd ActiveState
-    readonly property string localModelState:
-        localModelEngine === "active" ? "loaded"
-        : localModelEngine === "activating" ? "loading"
-        : localModelEngine === "deactivating" ? "unloading"
-        : localModelEngine === "failed" ? "failed"
-        : localModelSocket === "active" ? "standby" : "off"
-    function refreshLocalModel() { if (!localModelProcess.running) localModelProcess.running = true; }
-    Process {
-        id: localModelProcess
-        command: ["sh", "-c", "systemctl --user is-active tintero-qwen4.socket tintero-qwen4-engine.service; "
-                  + "systemctl --user is-enabled tintero-qwen4.socket"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const lines = text.trim().split("\n");
-                root.localModelSocket = lines[0] || "inactive";
-                root.localModelEngine = lines[1] || "inactive";
-                root.localModelEnabled = lines[2] === "enabled";
-            }
-        }
-    }
-    Timer {
-        interval: 3000; running: true; repeat: true; triggeredOnStart: true
-        onTriggered: root.refreshLocalModel()
-    }
-    // Off: nobody can wake it (socket disabled and stopped, engine unloaded).
-    // On: the socket listens again; the model loads on the first request.
-    function setLocalModelEnabled(enabled) {
-        localModelEnabled = enabled;
-        localModelActionProcess.command = enabled
-            ? ["systemctl", "--user", "enable", "--now", "tintero-qwen4.socket"]
-            : ["sh", "-c", "systemctl --user disable --now tintero-qwen4.socket; "
-               + "systemctl --user stop tintero-qwen4.service tintero-qwen4-engine.service"];
-        localModelActionProcess.running = true;
-    }
-    // Frees the VRAM now instead of after the 10-minute idle timeout. The
-    // socket keeps listening, so the next request loads it again.
-    function unloadLocalModel() {
-        localModelActionProcess.command = ["systemctl", "--user", "stop",
-            "tintero-qwen4.service", "tintero-qwen4-engine.service"];
-        localModelActionProcess.running = true;
-    }
-    Process {
-        id: localModelActionProcess
-        onExited: root.refreshLocalModel()
-    }
+    // Local model: everything lives in the LocalAi singleton (control center);
+    // these names stay for the bar, Settings and the robot panel.
+    readonly property string localModelUrl: LocalAi.url
+    readonly property bool localModelEnabled: LocalAi.llmUp || LocalAi.state === "loading"
+    readonly property string localModelState: LocalAi.state
+    function refreshLocalModel() { LocalAi.refresh(); }
+    function setLocalModelEnabled(enabled) { LocalAi.setEnabled(enabled); }
+    function unloadLocalModel() { LocalAi.unload(); }
 }

@@ -19,8 +19,7 @@ Popover {
     cardHeight: layout.implicitHeight + 36
 
     onOpenChanged: {
-        Services.watching = open;
-        if (open) { Services.refresh(); identity.running = true; settings.shellState.refreshIdle(); }
+        if (open) { identity.running = true; settings.shellState.refreshIdle(); settings.shellState.refreshLocalModel(); }
     }
 
     property string hostName: ""
@@ -36,15 +35,6 @@ Popover {
                 settings.upTime = lines[1] || "";
             }
         }
-    }
-
-    readonly property string camSubtitle: {
-        if (!Services.camActive) return "Off";
-        if (Services.camWaiting) return "Waiting for camera";
-        if (Services.camInUse) return "In use · " + Services.camUsers[0];
-        if (Services.camPaused) return "Paused";
-        const modes = { blur: "Blur", image: "Image", color: "Colour", mask: "Mask", none: "No effect", transparent: "Transparent" };
-        return (modes[Services.camMode] ?? "On") + " · ready";
     }
 
     // ---- Parts ------------------------------------------------------------
@@ -82,23 +72,18 @@ Popover {
             rowSpacing: 10
             uniformCellWidths: true
 
+            // Local AI (local-ai-llm.service): the circle starts/stops the
+            // router, the rest of the platter opens the robot's panel.
             SettingsPlatter {
-                glyph: Icons.camera
-                title: "Cutout Cam"
-                subtitle: settings.camSubtitle
-                on: Services.camActive
+                glyph: Icons.localModel
+                title: "Local AI"
+                subtitle: settings.shellState.localModelState === "loaded" ? "Running · :8080"
+                    : settings.shellState.localModelState === "loading" ? "Starting"
+                    : settings.shellState.localModelState === "failed" ? "Failed" : "Off"
+                on: settings.shellState.localModelEnabled
                 opens: true
-                onToggled: Services.setCam(!Services.camActive)
-                onOpened: { settings.shell.closePanels(); Services.openCam(); }
-            }
-            SettingsPlatter {
-                glyph: Icons.mic
-                title: "Dictation"
-                subtitle: Services.hexActive ? (Services.hexHotkey || "On") : "Off"
-                on: Services.hexActive
-                opens: true
-                onToggled: Services.setHex(!Services.hexActive)
-                onOpened: { settings.shell.closePanels(); Services.openHex(); }
+                onToggled: settings.shellState.setLocalModelEnabled(!settings.shellState.localModelEnabled)
+                onOpened: settings.shell.toggleLocalModel()
             }
             SettingsPlatter {
                 glyph: Icons.moon

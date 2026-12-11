@@ -5,50 +5,44 @@
 local ok, theme = pcall(dofile, os.getenv("HOME") .. "/.config/hypr/themes.d/current-theme.lua")
 if not ok then theme = {} end
 
-hl.monitor({ output = "eDP-1", mode = "1920x1080", position = "1080x1440", scale = 1 })
-hl.monitor({ output = "desc:BNQ ZOWIE XL LCD <serial>", mode = "1920x1080@60", position = "0x0", scale = 1, transform = 3 })
-hl.monitor({ output = "desc:WAM OZDSP27IPS", mode = "2560x1440@59.95", position = "1080x0", scale = 1 })
+-- Example: a 3440x1440 ultrawide on the motherboard HDMI, i.e.
+-- driven by the Ryzen iGPU (card with boot_vga=0). Over that HDMI link the
+-- monitor's top mode at 3440x1440 is 59.97 Hz (checked in GNOME's mode list).
+-- Anything else that gets plugged in just takes its preferred mode.
+hl.monitor({ output = "HDMI-A-1", mode = "3440x1440@59.97", position = "0x0", scale = 1 })
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 
--- Per-machine bits: theseus is the desktop (RTX 4070, nvidia-open).
-local hostFile = io.open("/etc/hostname")
-local host = hostFile and hostFile:read("*l") or ""
-if hostFile then hostFile:close() end
-if host == "theseus" then
-    -- Layout: BenQ portrait left, Ozone 27" 1440p centre (scaled 1.25 so it
-    -- matches the 24" 1080p screens physically; logical width 2048), Acer top
-    -- right, 4th screen (HDMI) bottom right.
-    hl.monitor({ output = "desc:BNQ ZOWIE XL LCD <serial>", mode = "1920x1080@144", position = "0x108", scale = 1, transform = 3 })
-    hl.monitor({ output = "desc:WAM OZDSP27IPS", mode = "2560x1440@144", position = "1080x696", scale = 1.25 })
-    hl.monitor({ output = "desc:Acer Technologies EK240Y <serial>", mode = "1920x1080@75", position = "3128x0", scale = 1 })
-    hl.monitor({ output = "HDMI-A-1", mode = "1024x768@85", position = "3128x1080", scale = 1 })
-    hl.env("LIBVA_DRIVER_NAME", "nvidia")
-    hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
-    hl.env("NVD_BACKEND", "direct")
-    hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
-else
-    hl.env("GDK_SCALE", "1.5")
+-- GPU: /usr/local/bin/hyprland-rice-session exports AQ_DRM_DEVICES so the
+-- compositor renders on the GPU that has the monitor plugged in, and records
+-- which one it picked in HYPR_RICE_PRIMARY_GPU. The four NVIDIA lines only
+-- make sense when the RTX 5080 drives the screen; with the monitor on the
+-- iGPU they would push GLX/VA-API onto a card that isn't showing anything
+-- (and there's no nvidia-vaapi-driver installed), so they are conditional.
+local function fileExists(path)
+    local f = io.open(path, "r")
+    if f then f:close() return true end
+    return false
 end
+if os.getenv("HYPR_RICE_PRIMARY_GPU") == "nvidia" then
+    if fileExists("/usr/lib/x86_64-linux-gnu/dri/nvidia_drv_video.so") then
+        hl.env("LIBVA_DRIVER_NAME", "nvidia")
+        hl.env("NVD_BACKEND", "direct")
+    end
+    hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
+end
+hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 hl.env("XCURSOR_SIZE", "24")
+hl.env("XCURSOR_THEME", "Yaru")
 hl.env("WLR_NO_HARDWARE_CURSORS", "1")
-hl.env("QT_QPA_PLATFORMTHEME", "qt5ct")
--- Japanese input (fcitx5 + Mozc). On Wayland, GTK talks to fcitx5 over the
--- text-input protocol on its own, so GTK_IM_MODULE is deliberately NOT set --
--- setting it forces the legacy im-module path and fcitx5 warns about it.
--- XMODIFIERS still matters: XWayland/X11 apps have no text-input protocol.
-hl.env("QT_IM_MODULE", "fcitx")
-hl.env("XMODIFIERS", "@im=fcitx")
--- Xwayland sends XTEST input (Steam Input desktop mouse/keyboard, xdotool) to
--- this EIS socket instead of keeping it inside X11; xtest-eis.service replays
--- it via uinput. Only read when Xwayland starts (= Hyprland start). If the
--- service is down, Xwayland falls back to plain XTEST.
-hl.env("LIBEI_SOCKET", "xtest-eis-0")
+hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 
 hl.config({
     xwayland = {
         force_zero_scaling = true,
     },
     input = {
-        kb_layout = "es",
+        kb_layout = "us",
         kb_variant = "",
         kb_model = "",
         kb_options = "",
@@ -118,6 +112,10 @@ hl.config({
         -- Middle click (wheel button) no longer pastes the primary selection.
         -- Middle click itself still works (open link in new tab, close tab...).
         middle_click_paste = false,
+        -- If the lock screen ever dies (e.g. the GPU it renders on is out of
+        -- memory), Super+L can start it again instead of leaving the session
+        -- stuck behind Hyprland's "lockscreen app died" page.
+        allow_session_lock_restore = true,
     },
     -- Fullscreen video (YouTube, X...) made the Ozone (DP-3) do a full modeset:
     -- black flash + the monitor's "resolution changed" OSD. Hyprland was
@@ -164,8 +162,6 @@ hl.bind("ALT + SPACE", hl.dsp.exec_cmd("qs ipc call shell calculator"))
 hl.bind(mainMod .. " + CTRL + R", function() tilingRecovery.manual() end)
 hl.bind(mainMod .. " + V", hl.dsp.exec_cmd("qs ipc call shell clipboard"))
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("qs ipc call shell notifications"))
--- Thunderbird lives hidden on special:mail (see rule "thunderbird-main").
-hl.bind(mainMod .. " + SHIFT + M", hl.dsp.exec_cmd("/home/sergio/.local/bin/mail-toggle"))
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))
 hl.bind(mainMod .. " + A", hl.dsp.window.fullscreen())
@@ -175,32 +171,13 @@ hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + up", hl.dsp.focus({ direction = "up" }))
 hl.bind(mainMod .. " + down", hl.dsp.focus({ direction = "down" }))
 
--- Scoped workspaces: each monitor owns a range of 10, addressed by last
--- digit. WAM (main) 1-10, BNQ (vertical) 11-20, eDP-1 (laptop) 21-30,
--- Acer (desktop, top right) 31-40, Dell HDMI (desktop, bottom right) 41-50.
--- Bindings to a disconnected monitor are ignored by Hyprland, and the
--- helper falls back to base 0 for unknown monitors, so single-screen
--- setups (laptop-only) keep working with no special-casing.
+-- One ultrawide: workspaces 1-10 live on it. hypr-scoped-workspace keeps
+-- the per-monitor scheme working if a second screen ever shows up (unknown
+-- monitors fall back to 1-10).
 for workspace = 1, 10 do
-    hl.workspace_rule({ workspace = tostring(workspace), monitor = "desc:WAM OZDSP27IPS" })
+    hl.workspace_rule({ workspace = tostring(workspace), monitor = "HDMI-A-1" })
 end
-for workspace = 11, 20 do
-    hl.workspace_rule({ workspace = tostring(workspace), monitor = "desc:BNQ ZOWIE XL LCD <serial>" })
-end
-for workspace = 21, 30 do
-    hl.workspace_rule({ workspace = tostring(workspace), monitor = "eDP-1" })
-end
-hl.workspace_rule({ workspace = "1", monitor = "desc:WAM OZDSP27IPS", default = true })
-hl.workspace_rule({ workspace = "11", monitor = "desc:BNQ ZOWIE XL LCD <serial>", default = true })
-for workspace = 31, 40 do
-    hl.workspace_rule({ workspace = tostring(workspace), monitor = "desc:Acer Technologies EK240Y <serial>" })
-end
-for workspace = 41, 50 do
-    hl.workspace_rule({ workspace = tostring(workspace), monitor = "desc:Dell Inc. DELL  E771p <serial>" })
-end
-hl.workspace_rule({ workspace = "21", monitor = "eDP-1", default = true })
-hl.workspace_rule({ workspace = "31", monitor = "desc:Acer Technologies EK240Y <serial>", default = true })
-hl.workspace_rule({ workspace = "41", monitor = "desc:Dell Inc. DELL  E771p <serial>", default = true })
+hl.workspace_rule({ workspace = "1", monitor = "HDMI-A-1", default = true })
 
 for digit = 1, 10 do
     local key = digit % 10
@@ -214,12 +191,24 @@ hl.bind(mainMod .. " + SHIFT + Q", hl.dsp.workspace.move({ monitor = "left" }))
 hl.bind(mainMod .. " + SHIFT + E", hl.dsp.workspace.move({ monitor = "right" }))
 hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
--- Enquadre (select/annotate/copy) where installed; grim+slurp fallback elsewhere.
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("sh -c '[ -x /home/sergio/.local/bin/enquadre ] && exec /home/sergio/.local/bin/enquadre --capture || exec /home/sergio/.local/bin/screenshot-area'"))
+-- Region screenshot (grim + slurp): copies it and saves it under ~/Imágenes/Screenshots.
+hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("/home/sergio/.local/bin/screenshot-area"))
+hl.bind("Print", hl.dsp.exec_cmd("/home/sergio/.local/bin/screenshot-area"))
 hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("qs ipc call shell themePicker"))
+-- AI-first (round 2): ask the local LLM, its control center, Orca, Claude usage, music.
+hl.bind(mainMod .. " + X", hl.dsp.exec_cmd("qs ipc call shell ask"))
+hl.bind(mainMod .. " + SHIFT + X", hl.dsp.exec_cmd("qs ipc call shell localModel"))
+hl.bind(mainMod .. " + O", hl.dsp.exec_cmd("qs ipc call shell orca"))
+hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd("/opt/Orca/orca-ide"))
+hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("qs ipc call shell claude"))
+hl.bind(mainMod .. " + U", hl.dsp.exec_cmd("qs ipc call shell music"))
+hl.bind(mainMod .. " + SHIFT + space", hl.dsp.exec_cmd("sh -c 'd=$XDG_RUNTIME_DIR/ytm; [ -S $d/ytm.sock ] && exec /home/sergio/.local/bin/ytm toggle'"))
+hl.bind(mainMod .. " + SHIFT + period", hl.dsp.exec_cmd("sh -c 'd=$XDG_RUNTIME_DIR/ytm; [ -S $d/ytm.sock ] && exec /home/sergio/.local/bin/ytm next'"))
+hl.bind(mainMod .. " + SHIFT + comma", hl.dsp.exec_cmd("sh -c 'd=$XDG_RUNTIME_DIR/ytm; [ -S $d/ytm.sock ] && exec /home/sergio/.local/bin/ytm prev'"))
+hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd("/home/sergio/.local/bin/launch-here ghostty"))
 hl.bind(mainMod .. " + I", hl.dsp.exec_cmd("hyprpicker -a"))
-hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("quickshell --daemonize --no-duplicate --path /home/sergio/.config/quickshell-lock"))
-hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("/home/sergio/.local/bin/launch-here firefox"))
+hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("quickshell --daemonize --no-duplicate --path /home/sergio/.config/quickshell-lock"), { locked = true })
+hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("/home/sergio/.local/bin/launch-here google-chrome"))
 
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("qs ipc call osd volume up"), { repeating = true })
 hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("qs ipc call osd volume down"), { repeating = true })
@@ -230,41 +219,23 @@ hl.bind("XF86AudioPlay", hl.dsp.exec_cmd("playerctl play-pause"))
 hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("qs ipc call osd brightness up"), { repeating = true })
 hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("qs ipc call osd brightness down"), { repeating = true })
 
--- SUPER+SPACE toggles between Spanish keyboard and Japanese (Mozc); the
--- toggle script reports the resulting layout to the Quickshell OSD.
-hl.bind(mainMod .. " + space", hl.dsp.exec_cmd("/home/sergio/.local/bin/keyboard-toggle"))
-
--- Hex (dictation). Hex registers its shortcuts through the global-shortcuts
--- portal, but Hyprland only fires a portal shortcut that the config binds to
--- `global`. The ids carry the key Hex was set to (see `hyprctl
--- globalshortcuts`); if you change a shortcut in Hex, update it here too.
--- Hold-to-talk works: `global` passes both the press and the release.
-hl.bind("CTRL + space", hl.dsp.global("anomaly.hex:dictation-CTRL-space"))
-hl.bind("CTRL + ALT + V", hl.dsp.global("anomaly.hex:paste-last-CTRL-ALT-v"))
-hl.bind("F9", hl.dsp.global("anomaly.hex:capture-F9"))
+-- Super+Space: the launcher too (GNOME/Spotlight habit).
+hl.bind(mainMod .. " + space", hl.dsp.exec_cmd("qs ipc call shell launcher"))
 
 hl.on("hyprland.start", function()
-    hl.exec_cmd("sh -c '/home/sergio/.config/quickshell/build-shaders.sh; exec env LANG=en_US.UTF-8 quickshell --no-duplicate --path /home/sergio/.config/quickshell'")
-    hl.exec_cmd("env LANG=en_US.UTF-8 quickshell --no-duplicate --path /home/sergio/.config/quickshell-idle")
-    hl.exec_cmd("/usr/lib/polkit-kde-authentication-agent-1")
+    hl.exec_cmd("sh -c '/home/sergio/.config/quickshell/build-shaders.sh; exec env LANG=C.UTF-8 quickshell --no-duplicate --path /home/sergio/.config/quickshell'")
+    hl.exec_cmd("env LANG=C.UTF-8 quickshell --no-duplicate --path /home/sergio/.config/quickshell-idle")
+    -- GNOME has its own polkit agent; this one only runs inside Hyprland
+    -- (its systemd user unit is masked globally so it never starts in GNOME).
+    hl.exec_cmd("/usr/libexec/hyprpolkitagent")
     hl.exec_cmd("awww-daemon")
-    hl.exec_cmd("sh -c '[ -x /home/sergio/.local/bin/enquadre ] && exec /home/sergio/.local/bin/enquadre'")
-    hl.exec_cmd("syncthing --no-browser")
     hl.exec_cmd("wl-paste --type text --watch /home/sergio/.local/bin/cliphist-store-text")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
     -- Keep the clipboard after the source app exits (Windows-like)
     hl.exec_cmd("wl-clip-persist --clipboard regular --selection-size-limit 67108864")
-    hl.exec_cmd("fcitx5 -d --replace")
-    -- Discord starts on the left portrait monitor (see rule "discord-left").
-    hl.exec_cmd("discord --enable-blink-features=MiddleClickAutoscroll")  -- autoscroll
-    -- awww only paints outputs that are connected when it is told to. A theme
-    -- switch covers every active output, but monitors plugged in later (or
-    -- not ready yet at daemon start) stay black -- which is how DP-3/DP-4
-    -- ended up blank. Restore the cached per-output wallpapers once the
-    -- daemon is up; monitor.added below covers hotplugs after that.
-    hl.exec_cmd("sh -c 'sleep 1; awww restore'")
-    -- XWayland primary = Ozone 1440p, so Wine/Proton games default to it.
-    hl.exec_cmd("/home/sergio/.local/bin/xwayland-primary")
+    -- awww only paints outputs that are connected when it is told to; restore
+    -- the cached wallpaper once the daemon is up.
+    hl.exec_cmd("/home/sergio/.local/bin/rice-wallpaper-restore")
 end)
 
 -- A newly connected monitor gets whatever it last showed (usually black),
@@ -272,17 +243,7 @@ end)
 -- are aww's normal "nothing to do" answer, not a failure.
 hl.on("monitor.added", function()
     hl.exec_cmd("awww restore")
-    hl.exec_cmd("/home/sergio/.local/bin/xwayland-primary")
 end)
-
--- World of Warcraft (Battle.net shortcut in Steam, appid 3366471232):
--- always fullscreen on the Ozone.
-hl.window_rule({
-    name = "wow-fullscreen",
-    match = { class = "^steam_app_3366471232$", title = "^World of Warcraft$" },
-    monitor = "desc:WAM OZDSP27IPS",
-    fullscreen = true,
-})
 
 -- Tiled clients can echo Hyprland's maximized protocol state back as a
 -- maximize request. Keep maximization under compositor keybind control.
@@ -290,26 +251,6 @@ hl.window_rule({
     name = "tiled-client-maximize",
     match = { float = false },
     suppress_event = "maximize",
-})
-
--- Discord always on workspace 11, which lives on the left portrait monitor.
-hl.window_rule({
-    name = "discord-left",
-    match = { class = "^discord$" },
-    workspace = "11 silent",
-})
-
--- Steam's toasts are XWayland windows with absolute coordinates, so they
--- land at x=0 (the BenQ). Pin them to the bottom-right of the main screen,
--- clear of the Quickshell frame (12 px border + rounded inner corner, drawn on
--- a layer above windows): 32 px = 12 border + 20 gap.
-hl.window_rule({
-    name = "steam-toasts",
-    match = { class = "^steam$", title = "^notificationtoasts_.*" },
-    float = true,
-    no_initial_focus = true,
-    monitor = "desc:WAM OZDSP27IPS",
-    move = "monitor_w-window_w-32 monitor_h-window_h-32",
 })
 
 hl.window_rule({
@@ -372,30 +313,6 @@ hl.window_rule({
     move = "50 75",
 })
 
--- Cutout Cam's control panel: a Brave app window
--- (`brave --app=http://127.0.0.1:8710/`) parked on special:cutoutcam, so
--- the owner's cutout-cam-panel script (not included) shows and hides it.
-hl.window_rule({
-    name = "cutout-cam-panel",
-    match = { class = "^brave-127\\.0\\.0\\.1.*" },
-    float = true,
-    size = "1240 900",
-    center = true,
-    workspace = "special:cutoutcam silent",
-})
-
--- Thunderbird's main window maps out of sight on special:mail (never shown as
--- an overlay): the background instance (thunderbird-daemon.service) keeps
--- notifications flowing without a window on screen. ~/.local/bin/mail-toggle
--- (Super+Shift+M, the bar's mail icon, the app launcher) moves it onto the
--- current workspace as a normal tiled window and parks it back. Matched on the
--- initial title so compose/address-book windows open normally.
-hl.window_rule({
-    name = "thunderbird-main",
-    match = { initial_class = "^org\\.mozilla\\.Thunderbird$", initial_title = "^Mozilla Thunderbird$" },
-    workspace = "special:mail silent",
-})
-
 -- Hyperion shell surfaces: translucent panes lit by whatever is behind them.
 for _, namespace in ipairs({
     "hyperion-bar",
@@ -412,4 +329,12 @@ for _, namespace in ipairs({
         -- behind a popover must stay clear.
         ignore_alpha = 0.5,
     })
+end
+
+-- RICE_NESTED_TEST: only set when testing the config in a window inside GNOME.
+if os.getenv("RICE_NESTED_TEST") then
+    hl.monitor({ output = "WAYLAND-1", mode = "2580x1080", position = "0x0", scale = 1 })
+end
+if os.getenv("RICE_NESTED_TEST") then
+    hl.monitor({ output = "RICE", mode = "3440x1440", position = "3000x0", scale = 1 })
 end

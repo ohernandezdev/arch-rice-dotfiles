@@ -4,7 +4,9 @@ import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
 
-// theseus (desktop): wired network, no Wi-Fi card. The panel answers "what
+// Wired or Wi-Fi: the top card shows
+// whichever ethernet/Wi-Fi device is connected (rice-net-primary; ethernet wins).
+// Upstream note -- theseus (desktop): wired network, no Wi-Fi card. The panel answers "what
 // is this machine talking to": the cable, the VPN, and Bluetooth devices.
 // There is no Wi-Fi list in this desktop variant.
 Popover {
@@ -47,13 +49,7 @@ Popover {
 
     Process {
         id: wiredProcess
-        command: ["sh", "-c",
-            "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device | while IFS=: read -r dev type state conn; do " +
-                "[ \"$type\" = ethernet ] || continue; " +
-                "ip=$(ip -4 -o addr show dev \"$dev\" | awk '{print $4}' | head -n1); " +
-                "speed=$(cat /sys/class/net/\"$dev\"/speed 2>/dev/null); " +
-                "printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$dev\" \"$state\" \"$conn\" \"$ip\" \"$speed\"; break; " +
-            "done"]
+        command: ["/home/sergio/.local/bin/rice-net-primary"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const fields = text.trim().split("\t");
@@ -62,7 +58,8 @@ Popover {
                     "state": fields[1] || "",
                     "connection": fields[2] || "",
                     "ip": (fields[3] || "").split("/")[0],
-                    "speed": parseInt(fields[4]) || 0
+                    "speed": parseInt(fields[4]) || 0,
+                    "type": fields[5] || "ethernet"
                 } : null;
             }
         }
@@ -70,8 +67,12 @@ Popover {
 
     readonly property bool wiredUp: wired !== null && wired.state === "connected"
 
+    readonly property bool wiredIsWifi: wired !== null && wired.type === "wifi"
     function wiredDetail() {
-        if (!wired) return "No ethernet device";
+        if (!wired) return "No network device";
+        if (wiredIsWifi && wiredUp)
+            return [wired.ip, shellState.networkSignal > 0 ? shellState.networkSignal + "% signal" : ""]
+                .filter(part => part).join(" · ");
         if (!wiredUp) return wired.state === "unavailable" ? "Cable unplugged" : "Disconnected";
         const speed = wired.speed >= 1000 ? (wired.speed / 1000) + " Gb/s"
             : wired.speed > 0 ? wired.speed + " Mb/s" : "";
@@ -172,7 +173,7 @@ Popover {
                     color: network.wiredUp ? Theme.accent : Theme.veil
                     Text {
                         anchors.centerIn: parent
-                        text: Icons.plug
+                        text: network.wiredIsWifi ? Icons.wifi : Icons.plug
                         color: network.wiredUp ? Theme.base : Theme.text
                         font.family: Theme.fontIcon; font.pixelSize: 14
                     }
@@ -186,7 +187,9 @@ Popover {
                     spacing: 1
                     Text {
                         width: parent.width
-                        text: network.wiredUp ? "Ethernet" : "Ethernet · offline"
+                        text: network.wiredIsWifi
+                            ? (network.wiredUp ? "Wi-Fi · " + network.wired.connection : "Wi-Fi · offline")
+                            : (network.wiredUp ? "Ethernet" : "Ethernet · offline")
                         color: Theme.text
                         elide: Text.ElideRight
                         font.family: Theme.fontSans; font.pixelSize: Theme.fontTitle; font.weight: Font.DemiBold

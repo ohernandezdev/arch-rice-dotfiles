@@ -1,0 +1,81 @@
+#!/usr/bin/python3 -I
+"""rice-ask "<prompt>" -- the launcher's Ask mode (Super+X, or "?" in the launcher).
+
+Sends ONE chat request to the local LLM (127.0.0.1:8080, reasoning_effort low)
+and streams the answer as JSON lines on stdout:
+  {"t":"meta","model":...}  {"t":"r","d":...} reasoning  {"t":"c","d":...} answer
+  {"t":"done","tokens":N,"secs":S,"toks":R}  {"t":"err","msg":...}
+It refuses (no request at all) unless local-ai-llm.service is already active,
+and it asks for the model that is already loaded, so it never switches models.
+"""
+import json, os, subprocess, sys, time, urllib.request
+
+def out(**kw):
+    print(json.dumps(kw, ensure_ascii=False), flush=True)
+
+prompt = sys.argv[1] if len(sys.argv) > 1 else ""
+if not prompt.strip():
+    out(t="err", msg="empty prompt"); sys.exit(2)
+state = subprocess.run(["systemctl", "--user", "is-active", "local-ai-llm.service"],
+                       capture_output=True, text=True).stdout.strip()
+if state != "active":
+    out(t="err", msg="off"); sys.exit(2)
+
+model = "qwen4-35b-a3b-abliterated"
+try:
+    st = json.loads(subprocess.run([os.path.expanduser("~/.local/bin/local-ai"), "status", "--json"],
+                                   capture_output=True, text=True, timeout=15).stdout)
+    loaded = ((st.get("services") or {}).get("llm") or {}).get("loaded_models") or []
+    if loaded:
+        model = loaded[0]
+except Exception:
+    pass
+out(t="meta", model=model)
+
+body = {
+    "model": model,
+    "stream": True,
+    "stream_options": {"include_usage": True},
+    "max_tokens": 4096,
+    "chat_template_kwargs": {"reasoning_effort": "low"},
+    "messages": [
+        {"role": "system", "content": "You are the user's desktop assistant. Answer in the language of the question, "
+                                      "briefly and precisely. Use Markdown only when it helps (lists, code)."},
+        {"role": "user", "content": prompt},
+    ],
+}
+req = urllib.request.Request("http://127.0.0.1:8080/v1/chat/completions",
+                             data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+t0 = time.time(); first = None; tokens = 0; chunks = 0
+try:
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        for raw in resp:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            try:
+                obj = json.loads(data)
+            except ValueError:
+                continue
+            if obj.get("usage"):
+                tokens = obj["usage"].get("completion_tokens") or tokens
+            for ch in obj.get("choices") or []:
+                delta = ch.get("delta") or {}
+                r = delta.get("reasoning_content") or delta.get("reasoning")
+                c = delta.get("content")
+                if r or c:
+                    chunks += 1
+                    first = first or time.time()
+                if r:
+                    out(t="r", d=r)
+                if c:
+                    out(t="c", d=c)
+except Exception as e:  # noqa: BLE001
+    out(t="err", msg=str(e)[:300]); sys.exit(1)
+end = time.time()
+tokens = tokens or chunks
+gen = max(1e-3, end - (first or t0))
+out(t="done", tokens=tokens, secs=round(end - t0, 2), toks=round(tokens / gen, 1))

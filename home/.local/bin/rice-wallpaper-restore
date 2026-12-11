@@ -1,0 +1,10 @@
+#!/bin/sh
+# Hyprland autostart: repaint the wallpaper from awww's cache; if the cache
+# is empty or points at a file that no longer exists (first login, renamed
+# theme), apply the theme that kitty's link points at.
+sleep 1
+awww restore >/dev/null 2>&1
+awww query 2>/dev/null | grep -q 'image:' && exit 0
+theme=$(basename "$(dirname "$(readlink -f "$HOME/.config/kitty/current-theme.conf")")" 2>/dev/null)
+[ -d "$HOME/.config/theme-switcher/themes/$theme" ] || theme=Bastos
+exec "$HOME/.config/theme-switcher/switch-theme.sh" "$theme"

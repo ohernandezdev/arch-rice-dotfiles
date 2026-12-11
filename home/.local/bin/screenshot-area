@@ -1,23 +1,19 @@
 #!/bin/sh
-# Region screenshot against a frozen screen.
-#
-# hyprpicker -r paints a still snapshot of every output as a layer surface,
-# so the desktop stops moving while you drag the selection. slurp selects on
-# top of it and grim captures that frozen surface -- so hyprpicker must stay
-# alive until after grim has run, otherwise the screen unfreezes mid-capture.
+# Region screenshot against a frozen screen (hyprpicker -r freezes the
+# outputs while slurp selects). The capture goes to the clipboard and is
+# also saved under ~/Imágenes/Screenshots (XDG Pictures dir).
 hyprpicker -r -z &
 picker=$!
-
-# The overlay isn't mapped instantly; without this slurp can come up over the
-# still-live screen and the freeze does nothing.
 sleep 0.2
-
 geom=$(slurp)
-
-if [ -z "$geom" ]; then
-    kill "$picker" 2>/dev/null
-    exit 0
-fi
-
-grim -g "$geom" - | wl-copy
+if [ -z "$geom" ]; then kill "$picker" 2>/dev/null; exit 0; fi
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots"
+mkdir -p "$dir"
+file="$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
+grim -g "$geom" "$file"
 kill "$picker" 2>/dev/null
+wl-copy --type image/png < "$file"
+# The rice's "capture to piece" card (a bot / Orca agent / Nada); a plain
+# notification if the shell isn't answering.
+qs -p "$HOME/.config/quickshell" ipc call shell capture "$file" 2>/dev/null \
+    || notify-send -a Screenshot -i "$file" "Screenshot copied" "$(basename "$file")"

@@ -173,14 +173,6 @@ PanelWindow {
         screenName: drawer.screen.name
     }
 
-    CalendarPanel {
-        shellState: drawer.shellState
-        shell: drawer.shell
-        host: drawer
-        border: drawer.border
-        presenting: drawer.isPanelScreen
-        anchorItem: bar.clockAnchor
-    }
     NetworkPanel {
         shellState: drawer.shellState
         shell: drawer.shell
@@ -205,14 +197,6 @@ PanelWindow {
         presenting: drawer.isPanelScreen
         anchorItem: bar.levelsAnchor
     }
-    AiUsagePanel {
-        shellState: drawer.shellState
-        shell: drawer.shell
-        host: drawer
-        border: drawer.border
-        presenting: drawer.isPanelScreen
-        anchorItem: bar.aiAnchor
-    }
     LocalModelPanel {
         shellState: drawer.shellState
         shell: drawer.shell
@@ -220,6 +204,30 @@ PanelWindow {
         border: drawer.border
         presenting: drawer.isPanelScreen
         anchorItem: bar.localModelAnchor
+    }
+    MusicPanel {
+        shellState: drawer.shellState
+        shell: drawer.shell
+        host: drawer
+        border: drawer.border
+        presenting: drawer.isPanelScreen
+        anchorItem: bar.musicAnchor
+    }
+    OrcaPanel {
+        shellState: drawer.shellState
+        shell: drawer.shell
+        host: drawer
+        border: drawer.border
+        presenting: drawer.isPanelScreen
+        anchorItem: bar.orcaAnchor
+    }
+    ClaudePanel {
+        shellState: drawer.shellState
+        shell: drawer.shell
+        host: drawer
+        border: drawer.border
+        presenting: drawer.isPanelScreen
+        anchorItem: bar.claudeAnchor
     }
     NotificationCenter {
         shellState: drawer.shellState
@@ -247,6 +255,11 @@ PanelWindow {
     }
 
     Launcher {
+        shell: drawer.shell
+        presenting: drawer.isPanelScreen
+    }
+
+    CapturePopup {
         shell: drawer.shell
         presenting: drawer.isPanelScreen
     }
