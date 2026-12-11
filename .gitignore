@@ -1,0 +1,4 @@
+# Private per-user config for the capture popup: never commit these.
+home/.config/quickshell/capture-bot
+home/.config/quickshell/capture-webhook
+home/.config/quickshell/capture-dry-run

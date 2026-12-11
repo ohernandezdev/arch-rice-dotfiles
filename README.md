@@ -113,6 +113,34 @@ What differs from `main`:
     (`~/.config/quickshell/capture-bot`) or an open agent, only on click.
   - *Claude Code usage*: % left per account from claude-swap's (`cswap`) local cache.
 
+**Hyprland defaults in this variant.** `border_size = 0`: no coloured frame around
+windows in any theme (set it back to `theme.borderSize or 2` in `hyprland.lua` if you
+want the theme's border). `dwindle.force_split = 2`: a new window always opens to the
+right of (or below) the focused one.
+
+**Sending captures to an Orca bot (optional).** Super+Shift+S copies and saves the
+region, then a card offers *bot / Orca agent / Nada*; nothing is sent without a click.
+Configuration lives in two private files that are not in this repo:
+
+- `~/.config/quickshell/capture-bot`, three lines:
+  ```
+  <BotName>
+  <folder where captures are copied for the bot, e.g. ~/Pictures/capture-inbox>
+  <the bot's chat id, from: orca bot chats --bot <BotName> --json>   (optional)
+  ```
+- `~/.config/quickshell/capture-webhook` (optional): one line, the URL of a webhook
+  automation on that bot. Create it in Orca, for example
+  `orca automations create --name "Capture from desktop" --bot <BotName> --on webhook.call --runs-in chat --prompt "A screenshot arrived from the desktop; its path is in the request body (path). ..."`,
+  then copy the URL from the automation's card in Orca into the file and
+  `chmod 600` it: the URL works as a key, never commit or share it.
+
+With the webhook, the card POSTs `{"path": "<copied file>"}` to it and shows
+*Enviada a <bot>*. Without it (or if it fails) it puts a ready line in the clipboard and
+opens the bot's chat (line 3) so you paste it. Each capture is sent at most once
+(a per-capture marker under the inbox folder). `touch ~/.config/quickshell/capture-dry-run`
+makes it print the commands instead of sending (`sent` / `error` as the file's first
+line rehearse those states).
+
 New keys: Super+X ask the local model, Super+Shift+X local AI, Super+O Orca, Super+U music,
 Super+Shift+C Claude usage, Super+Shift+Space / . / , ytm play-pause / next / previous,
 Super+Return Ghostty. Adapt the monitor line at the top of `hyprland.lua` and the
