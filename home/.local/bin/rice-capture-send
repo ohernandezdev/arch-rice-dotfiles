@@ -5,12 +5,14 @@
 # rice's capture popup. Orca only attaches files with --item, so the bot gets
 # a copy in its inbox folder and the path in the message body; agents get the
 # screenshot's own path.
-# ~/.config/quickshell/capture-bot: line 1 = bot name, line 2 = inbox folder.
+# ~/.config/quickshell/capture-bot: line 1 = bot name, line 2 = inbox folder, line 3 = the bot's chat id
+# (optional, from `orca bot chats --bot <name>`). ~/.config/quickshell/capture-webhook: optional webhook URL.
 # Dry run (prints the commands, sends nothing): touch ~/.config/quickshell/capture-dry-run
 set -eu
 cli=/opt/Orca/resources/bin/orca-ide
 conf="$HOME/.config/quickshell/capture-bot"
 dry=0; [ -e "$HOME/.config/quickshell/capture-dry-run" ] && dry=1
+[ "$dry" = 1 ] && echo "$(date +%T.%N) $*" >> "$HOME/.cache/rice-capture-dry.log"
 run() {
     if [ "$dry" = 1 ]; then printf 'DRY-RUN:'; printf ' %s' "$@"; printf '\n'; else "$@"; fi
 }
@@ -23,13 +25,44 @@ case "${1:-}" in
         [ -n "$inbox" ] || inbox="$HOME/Pictures/capture-inbox"
         dest="$inbox/$(basename "$src")"
         if [ "$dry" = 1 ]; then echo "DRY-RUN: cp $src $dest"; else mkdir -p "$inbox"; cp -- "$src" "$dest"; fi
-        run "$cli" orchestration send --to "bot:$bot" --type question --subject "Captura" \
-            --body "Captura de pantalla para una pieza: $dest"
+        # Dry run can also rehearse the popup's states: first line of the
+        # capture-dry-run file = "sent" or "error" (empty = the clipboard path).
+        if [ "$dry" = 1 ]; then
+            case "$(head -n1 "$HOME/.config/quickshell/capture-dry-run" 2>/dev/null)" in
+                sent) sleep 1.5; echo "DRY-RUN: POST <webhook> {\"path\": \"$dest\"}"; echo "Enviada a $bot"; exit 0 ;;
+                error) sleep 1.5; echo "DRY-RUN: simulated failure: curl: (7) Failed to connect to the webhook" >&2; exit 1 ;;
+            esac
+        fi
+        # Automatic path: a webhook automation on the bot (create it in Orca and paste its URL, from the automation's
+        # card, into ~/.config/quickshell/capture-webhook; keep that file private, the URL works as a key).
+        # One send per capture, even if the popup or a script asks twice.
+        mark="$inbox/.$(basename "$src").sent"
+        if [ "$dry" = 0 ]; then
+            exec 9>"$inbox/.send.lock"; flock 9
+            if [ -e "$mark" ]; then echo "Ya enviada a $bot"; exit 0; fi
+            : > "$mark"
+        fi
+        hook="$HOME/.config/quickshell/capture-webhook"
+        if [ -s "$hook" ] && [ "$dry" = 0 ]; then
+            body=$(python3 -I -c 'import json,sys;print(json.dumps({"path":sys.argv[1]}))' "$dest")
+            if curl -fsS -m 15 -X POST -H 'Content-Type: application/json' --data-binary "$body" "$(head -n1 "$hook")" >/dev/null; then
+                echo "Enviada a $bot"; exit 0
+            fi
+            echo "El webhook falló; paso al portapapeles" >&2
+        fi
+        # Fallback: Orca only takes orchestration mail from its own terminals, so the desktop can't message a bot directly:
+        # put a ready line in the clipboard and open the bot's Home chat; you paste it and add what you want.
+        run sh -c "printf '%s' 'Captura para una pieza: $dest' | wl-copy"
+        chat=$(sed -n 3p "$conf" 2>/dev/null)
+        if [ -n "$chat" ]; then run "$cli" bot chats open "$chat" --bot "$bot" --focus >/dev/null; fi
+        run hyprctl dispatch focuswindow 'class:^([Oo]rca.*)$' >/dev/null 2>&1 || true
+        echo "Pegado en el portapapeles: pégalo en el chat de $bot"
         ;;
     agent)
         addr=$2; src=$3
-        run "$cli" orchestration send --to "$addr" --type question --subject "Captura" \
-            --body "Captura de pantalla para ti: $src"
+        run sh -c "printf '%s' 'Captura de pantalla para ti: $src' | wl-copy"
+        run hyprctl dispatch focuswindow 'class:^([Oo]rca.*)$' >/dev/null 2>&1 || true
+        echo "Pegado en el portapapeles: pégalo en el agente"
         ;;
     *) echo "usage: $0 bot <file> | agent <address> <file>" >&2; exit 2 ;;
 esac
