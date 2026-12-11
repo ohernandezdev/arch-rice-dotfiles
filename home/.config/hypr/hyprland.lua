@@ -62,7 +62,10 @@ hl.config({
     general = {
         gaps_in = 5,
         gaps_out = 10,
-        border_size = theme.borderSize or 2,
+        -- No coloured frame around windows, whatever the theme: focus reads
+        -- from the shell and the blur. Set it back to `theme.borderSize or 2`
+        -- for the theme-coloured border.
+        border_size = 0,
         col = {
             active_border = theme.activeBorder,
             inactive_border = theme.inactiveBorder,
@@ -98,7 +101,7 @@ hl.config({
     },
     dwindle = {
         preserve_split = true,
-        force_split = 0,
+        force_split = 2, -- new windows always open on the right (or below)
     },
     ecosystem = {
         no_update_news = true,
